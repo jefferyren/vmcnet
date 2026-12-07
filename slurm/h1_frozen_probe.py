@@ -52,6 +52,7 @@ Usage (Savio GPU node; slurm/h1_frozen_probe.sbatch runs one snapshot per array 
     python slurm/h1_frozen_probe.py --logdir <replay logdir> --list
     python slurm/h1_frozen_probe.py --logdir <replay logdir> --snapshot-index 0
     python slurm/h1_frozen_probe.py --logdir <dir> --ckpts 10050.npz,11200.npz
+    python slurm/h1_frozen_probe.py --logdir <dir> --ckpts 10000.npz --probe-lr-mult 10
     python slurm/h1_frozen_probe.py --summary <out dir>
 """
 
@@ -269,6 +270,9 @@ def run_snapshot(logdir, label, epoch, path, event, args):
         if opt_cfg.probe_lr < 0
         else float(opt_cfg.probe_lr)
     )
+    # I2: scale the probe step to calibrate the controller's beta against it.
+    probe_lr *= args.probe_lr_mult
+    suffix = "" if args.probe_lr_mult == 1.0 else f"_plr{args.probe_lr_mult:g}x"
 
     directory, name = os.path.split(path)
     ck_epoch, data, params, opt, _ = utils.io.reload_vmc_state(directory, name)
@@ -334,7 +338,7 @@ def run_snapshot(logdir, label, epoch, path, event, args):
 
     os.makedirs(args.out, exist_ok=True)
     run_name = os.path.basename(os.path.normpath(logdir))
-    out_path = os.path.join(args.out, f"{run_name}_{label}_e{ck_epoch}.npz")
+    out_path = os.path.join(args.out, f"{run_name}_{label}_e{ck_epoch}{suffix}.npz")
     np.savez(
         out_path,
         res=rec[:, :, 0],
@@ -393,10 +397,12 @@ def summarize(paths):
     for path in sorted(paths):
         d = np.load(path, allow_pickle=False)
         run = os.path.basename(str(d["logdir"]).rstrip("/"))
-        rows.setdefault(run, []).append((int(d["epoch"]), path, d))
+        rows.setdefault(run, []).append(
+            (int(d["epoch"]), float(d["probe_lr"]), path, d)
+        )
     for run, items in rows.items():
         items.sort()
-        d0 = items[0][2]
+        d0 = items[0][3]
         labels = [str(x) for x in d0["arm_labels"]]
         groups = list(dict.fromkeys(labels))
         print(f"\n--- {run}: first event {int(d0['event'])} ---")
@@ -405,17 +411,19 @@ def summarize(paths):
             "g = per-step factor of the held-out residual; drop = log10 total"
         )
         head = (
-            f"{'snapshot':>11}{'epoch':>7}{'run beta':>10}{'in-run r_ip / mu (n)':>29}"
+            f"{'snapshot':>11}{'epoch':>7}{'probe_lr':>9}{'run beta':>10}"
+            f"{'in-run r_ip / mu (n)':>29}"
         )
         for gname in groups:
             head += f" | {gname + ' r_ip g drop':>28}"
         print(head)
-        for epoch, _, d in items:
+        for epoch, _, _, d in items:
             p = int(d["p"])
             nsteps = d["res"].shape[0]
             rip_run, mu_run, n_run = in_run(d, nsteps)
             line = (
-                f"{str(d['label']):>11}{epoch:>7}{float(d['run_beta']):>10.5f}"
+                f"{str(d['label']):>11}{epoch:>7}{float(d['probe_lr']):>9.3g}"
+                f"{float(d['run_beta']):>10.5f}"
                 f"{rip_run:>12.3f} / {mu_run:.5f} ({n_run:>4})"
             )
             for gname in groups:
@@ -442,6 +450,12 @@ def main():
     ap.add_argument("--list", action="store_true", help="print snapshots and exit")
     ap.add_argument("--betas", default="0.99,0.995,run", help="fixed-beta arms")
     ap.add_argument("--nxstar", type=int, default=2, help="targets x* per arm")
+    ap.add_argument(
+        "--probe-lr-mult",
+        type=float,
+        default=1.0,
+        help="multiply the run's probe_lr by this (I2 calibration); 1 = as run",
+    )
     ap.add_argument("--nsteps", type=int, default=3000)
     ap.add_argument("--nhold", type=int, default=1000, help="held-out walkers")
     ap.add_argument("--seed", type=int, default=0)
