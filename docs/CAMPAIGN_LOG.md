@@ -1,12 +1,19 @@
 # Campaign log — SS-SPRING vs SPRING vs PRIME-SR
 
 **Handoff document.** Read this first in a new session; it is self-contained. Last
-updated 2026-11-08: §5 **Phase H, H1 RESULT** (θ frozen at snapshots of a diverging
+updated 2026-12-06: §5 **Phase I** added (hypothesis: the probe runs at the wrong
+Kaczmarz++ step because eta = eta1·eta2 and the split is set by an energy scale h;
+measurement tooling written and checked locally, **nothing run on Savio yet**). Before
+that, 2026-11-13: §5 **Phase G follow-up (G4/G5)**: at the same multiples of their
+own equilibrium bond as the N2 scan, C2 never diverges (0/20) and CO rarely does (3/25,
+only at 1.84-1.98x), while N2 fails on every seed by 1.79x. The failure is essentially
+N2-specific; this corrects Phase G's "stretched heavy-atom multiple bonds". Before that,
+2026-11-08: §5 **Phase H, H1 RESULT** (θ frozen at snapshots of a diverging
 E14 s0 replay: Kaczmarz++ diverges on the frozen system at every β from 500 epochs
 before the event, while the run's own probe does not; H1 not supported, discrepancy
 open). Before that, 2026-10-29: §5 **Phase G RESULT** (the original SS-SPRING on more strongly
-correlated systems: it fails only on stretched heavy-atom multiple bonds — N2 from ~3.2
-Bohr, CO at 4.0 — and is clean on C2, stretched H10 and both H4 squares; §4 item 16).
+correlated systems: it fails on stretched N2 from ~3.2 Bohr and once on CO at 4.0, and
+is clean on C2, stretched H10 and both H4 squares; §4 item 16).
 The optimizer code on master is now the original E14 code again (tag
 `ss-spring-original`); Phase F's flags are gone. Before that, 2026-10-12: §5 Phase F
 **F6 RESULT** (the β\* guard as a method: stable but 3-8x less accurate, rejected).
@@ -25,8 +32,15 @@ list and the regret framing. 12 panels spanning all three wandb projects. Built 
 `slurm/report_campaign_summary.py`, which edits in place via `from_url` (a bare
 `wr.Report()` + `save()` would mint a duplicate). Re-verify after any change.
 
-> **Update (2026-10-29), Phase G: the failure is specific to stretched heavy-atom
-> multiple bonds, not to strong correlation.** On 72 new runs with the original
+> **Update (2026-11-13), G4/G5: the failure is essentially N2-specific.** Stretching C2
+> and CO to the same multiples of their own equilibrium bond as the N2 scan (1.39x to
+> 1.98x): C2 0/20 diverged, CO 3/25 (only at 1.84-1.98x), N2 12/18 from 1.59x and 5/5
+> at 1.79x (p = 0.004 against either). SPRING(0.99) 0/24. Survivors still tie
+> SPRING(0.99). See §5 "Phase G follow-up".
+>
+> **Update (2026-10-29), Phase G: the failure is not strong correlation.** (Its first
+> wording, "specific to stretched heavy-atom multiple bonds", was too broad — corrected
+> by G4/G5 above.) On 72 new runs with the original
 > SS-SPRING code, SS-SPRING diverges on N2 at 3.2 Bohr (1/5) and 3.6 Bohr (5/5), and on
 > CO at 4.0 Bohr (1/5). It is clean on N2 at 2.4 and 2.8, C2, the H10 chain at 1.8 and
 > 3.6 Bohr, and the 1.0 Bohr H4 square. SPRING(0.99) diverges nowhere (0/27). Where
@@ -291,10 +305,13 @@ and re-proposing them wastes GPU-hours.
 16. **Strong static correlation is what breaks SS-SPRING.** **Refuted** (Phase G,
     2026-10-29). SS-SPRING ran 0/5 diverged on each of C2 (multireference at
     equilibrium), the H10 chain stretched to 3.6 Bohr, and the H4 squares at 1.0 and
-    4.0 Bohr, and tied SPRING(0.99) on all of them. What fails is a **stretched
-    heavy-atom multiple bond**: N2 at 2.4 / 2.8 / 3.2 / 3.6 / 4.0 Bohr diverges on
-    0/5, 0/5, 1/5, 5/5, 6/8, and CO at 4.0 Bohr on 1/5. SPRING(0.99) diverged on 0/27
-    Phase G runs. Do not describe the failure as "strongly correlated systems".
+    4.0 Bohr, and tied SPRING(0.99) on all of them. What fails is **stretched N2**:
+    2.4 / 2.8 / 3.2 / 3.6 / 4.0 Bohr diverge on 0/5, 0/5, 1/5, 5/5, 6/8. At the same
+    multiples of their own equilibrium bond (G4/G5, 2026-11-13), C2 diverges on 0/20
+    and CO on 3/25 (only at 1.84-1.98x). SPRING(0.99) diverged on none of 51 Phase G
+    runs. Do not describe the failure as "strongly correlated systems", "stretched
+    dimers" or "stretched heavy-atom multiple bonds" (Phase G's first wording, too
+    broad).
 
 **Still unexplained:** SS-SPRING beats SPRING(0.99) on carbon by ~0.10 mHa at ~2σ, and
 it is neither the warm-up (E6) nor the converged constant (E8). What remains is beta's
@@ -308,9 +325,11 @@ so the Gram matrix keeps a near-degenerate cluster and the damped solve keeps re
 large steps — is inference: Gram eigenvalues are not logged. A referee will ask whether
 the same failure lurks on other stretched or multireference systems. **Answered by §5
 Phase G (2026-10-29): multireference alone does not do it** (C2, stretched H10 and both
-H4 squares are clean, §4 item 16); stretched heavy-atom multiple bonds do (N2 from
-3.2 Bohr up, CO at 4.0). So "multireference, hence a near-degenerate Gram cluster" is
-not enough on its own as an explanation. **§5 Phase F
+H4 squares are clean, §4 item 16), and neither does stretching a dimer: at matched
+stretch ratios C2 never fails and CO rarely does, while N2 fails on every seed by 1.8x
+(G4/G5). So "multireference, hence a near-degenerate Gram cluster" is not enough on
+its own, and whatever makes stretched N2 special is not shared by its isoelectronic
+twin CO. **§5 Phase F
 (2026-10-01) lists the candidate upstream causes, each with a test:** numerical
 breakdown of the float32 Gram solve, heavy-tailed per-walker Jacobian rows, raw
 electron–nuclear input features at a long bond, and slow inter-atom MCMC mixing.
@@ -1841,8 +1860,9 @@ comparison arm, since most of these systems have no reference energy), E14's set
 fraction over epochs 0-12k as an out-of-sample test of §4 item 15, predicting that
 runs above ~60% diverge. Eval energy against SPRING(0.99).
 
-**RESULT 1: the failure is a stretched heavy-atom multiple bond, not strong
-correlation.** Divergence (`divergence_check.py`):
+**RESULT 1: the failure is not strong correlation.** (Originally titled "a stretched
+heavy-atom multiple bond"; narrowed to "essentially N2-specific" by the G4/G5 follow-up
+below.) Divergence (`divergence_check.py`):
 
 | system | SS-SPRING | SPRING(0.99) | SS-SPRING healthy until (diverged seeds) |
 |---|---|---|---|
@@ -1859,8 +1879,8 @@ correlation.** Divergence (`divergence_check.py`):
 
 - On N2 it is a clean dose-response in bond length: onset between 2.8 and 3.2 Bohr,
   every seed by 3.6. 3.6 is worse than 4.0 (5/5 vs 6/8); within noise.
-- Strong correlation without a heavy-atom bond is clean: C2, stretched H10 and both H4
-  squares, 0/25 between them.
+- The other strongly correlated systems are clean: C2 (a heavy-atom bond, but at
+  equilibrium), stretched H10 and both H4 squares, 0/25 between them.
 - CO at 4.0 Bohr, the isoelectronic twin of N2-4.0, fails less often (1/5) but does fail.
 - SPRING(0.99) never diverges: 0/27 in Phase G, 0/3 more on N2-4.0. The failure is
   still SS-SPRING's (or high momentum's, per E16: SPRING at 0.995 fails 2/3 on N2-4.0).
@@ -1917,16 +1937,98 @@ history (`norm_cap_applied`; this reproduces E15's logged 66.5/65.5%):
   grows with bond length on N2 up to 3.6 (4.0: 9.3e-4). Its beta is 0.996 on the heavy-atom systems and 0.993-0.994 on hydrogen.
 
 **What this settles.**
-- The paper sentence becomes: SS-SPRING is stable on every system tested except
-  stretched heavy-atom multiple bonds — N2 from ~3.2 Bohr and CO at 4.0 — where it
-  diverges on a seed-dependent fraction of runs, while SPRING(0.99) does not. Where it
-  is stable it ties SPRING(0.99) without tuning.
+- ~~The paper sentence becomes: SS-SPRING is stable on every system tested except
+  stretched heavy-atom multiple bonds — N2 from ~3.2 Bohr and CO at 4.0.~~ Superseded:
+  use the G4/G5 sentence below.
 - "Strongly correlated systems" is the wrong scope for the failure (§4 item 16).
 - *How computed:* divergence from the slurm .out files (`divergence_check.py`, NaN marker
   and 100-epoch blocks); eval energies from `parse_eval_energies.py` (20k eval epochs,
   blocked errors, mean ± s.e.m. over seeds, Welch-style combined s.e.m. for the
   difference); cap fractions from wandb history at its ~10-step logging. Only H4 1.0
   has a reference energy; N2's spectroscopic curve values were not pinned.
+- **Corrected 2026-11-13 by G4/G5 below:** the first bullet's "stretched heavy-atom
+  multiple bonds" was too broad. Its evidence beyond N2 was one CO seed. At matched
+  stretch ratios C2 never diverges and CO rarely does, so the failure is essentially
+  N2-specific.
+
+### Phase G follow-up — G4/G5: is it N2, or any stretched dimer? (69 runs, read 2026-11-13)
+
+**Report:** the Phase G report above, sections "Stretch ratio across N2, C2 and CO", "G4"
+and "G5".
+
+**Why.** The PI's challenge to Phase G: apart from N2, the only failure was one CO seed
+at 4.0 Bohr, C2 was only run at equilibrium, and CO at one stretched point. So "N2
+only" and "any stretched dimer" were not separated. G4 and G5 stretch C2 and CO to the
+**same multiples of their own equilibrium bond** as the N2 scan points (1.39x, 1.59x,
+1.79x, 1.98x of the presets' equilibria: N2 2.016, C2 2.348, CO 2.173 Bohr), with the
+same original code, arms and settings as G1-G3. G5 also added SS-SPRING seeds 5-9 at
+CO 4.0 (1.84x), pooling with G2's seeds 0-4. Pre-stated reading: C2 and CO clean while
+N2 fails = N2-specific; all three fail as they stretch = stretched dimers in general;
+C2 fails but CO does not = bond type (homonuclear) matters.
+
+**Script bug, fixed:** G5's first submission lost indices 32-36 (the extra CO 4.0 seeds)
+at startup to an unbound `SYS_I` under `set -u`. Fixed in 07391a9 and resubmitted as
+job 41036763; the failed .out files were moved aside on Savio, not parsed.
+
+**RESULT: the failure is essentially N2-specific.** SS-SPRING diverged / seeds, by
+stretch ratio (SPRING(0.99) 0/3 at every point of every molecule, 0/24 in G4/G5):
+
+| stretch (x own equilibrium) | N2 | C2 | CO |
+|---|---|---|---|
+| 1.00 | 0/3 (D10) | 0/5 (G2) | 0/3 (D10) |
+| 1.19 | 0/5 | — | — |
+| 1.39 | 0/5 | 0/5 | 0/5 |
+| 1.59 | **1/5** | 0/5 | 0/5 |
+| 1.79 | **5/5** | 0/5 | 0/5 |
+| 1.84 | — | — | **2/10** (G2 s0-4 + G5 s5-9) |
+| 1.98 | **6/8** (E14+E15) | 0/5 | **1/5** |
+
+- **N2 is in a different class.** At 1.79x, N2 5/5 against 0/5 for both C2 and CO
+  (one-sided Fisher p = 0.004 each). Pooled over 1.59x and above: N2 12/18, CO 3/25
+  (p = 3e-4), C2 0/15.
+- **CO fails rarely, and only at the longest stretches:** 0/15 up to 1.79x, then 3/15
+  at 1.84-1.98x. The extra CO 4.0 seeds failed 1/5 again (s8, healthy until only
+  6.8k), so pooled 2/10: a real low rate, not a fluke. CO vs C2 is not significant
+  (3/25 vs 0/15, p = 0.23).
+- **C2 never fails, 0/20 stretched up to 1.98x** (0/25 with equilibrium).
+- So it is neither "stretched dimers in general" (C2 is clean) nor "stretched
+  heavy-atom multiple bonds" as a class (CO is rare, C2 none). N2 and CO are
+  isoelectronic triple bonds, so electron count and bond order alone do not explain
+  the gap. Why N2 is different is open.
+
+**Energies: still ties.** SS-SPRING minus SPRING(0.99), mHa (CO 1.98x survivor-only, n=4):
+
+| stretch | C2 | CO |
+|---|---|---|
+| 1.39 | −4.90 ± 8.32 | +0.41 ± 1.08 |
+| 1.59 | −0.45 ± 4.74 | −1.44 ± 3.34 |
+| 1.79 | +1.81 ± 4.97 | −3.61 ± 6.85 |
+| 1.98 | +2.37 ± 1.87 | −9.62 ± 9.24 |
+
+None exceeds 1.3σ. Seed-to-seed spread is large on the stretched geometries for both
+methods (C2 1.39x: SPRING's 3 seeds span 23 mHa, SS-SPRING's 5 span 18; CO 1.98x: 30 vs
+12), so these geometries are harder for everything, not just for SS-SPRING.
+
+**Cap binding: late binding separates N2, early binding does not.**
+- C2: 16-33% capped over epochs 0-12k at every stretch, 0% at 8-10k. Below every N2
+  survivor.
+- CO: 43-74% over 0-12k, the same range as N2 at matching ratios (N2 1.39x: 48-62%).
+  But late binding (8-10k, mean over seeds) is 0-10% on CO, against 22-51% on the N2
+  geometries that fail. The CO 4.0 s8 failure's 99% is partly circular: it lost health
+  at 6.8k, inside the window.
+- On G4/G5 alone the early cap fraction does not separate: the 2 diverged runs sit at
+  61% and 99%, and 11 of 43 survivors are above 60%. §4 item 15's verdict (risk factor,
+  not threshold) stands, and weakens further off N2.
+
+**What this settles.**
+- The paper sentence becomes: SS-SPRING diverges reliably on stretched N2 (from ~1.6x
+  its equilibrium bond, every seed by 1.8x) and occasionally on CO at 1.84-1.98x
+  (3/15). At the same stretch ratios C2 never diverged (0/20), and SPRING(0.99) never
+  diverged on any system. Where SS-SPRING is stable it ties SPRING(0.99) without
+  tuning.
+- *How computed:* as Phase G. Divergence from the .out files; eval energies from
+  `parse_eval_energies.py`; cap fractions via `slurm/g_backfill_divergence.py`; Fisher
+  exact tests one-sided on diverged/survived counts.
 
 ### Phase H — H1: is the probe slowed by the moving system? (frozen-θ Kaczmarz++, read 2026-11-08)
 
@@ -1964,6 +2066,83 @@ recursion on 1,000 fresh MCMC walkers per step, with β fixed at 0.99, 0.995 and
   −0.005 to −0.010, below the 1e-3 damping). **Next:** the frozen run in float64 at
   event −500; snapshots between 10k and 13.8k to find the onset; the saved time series
   and Gram spectrum.
+
+### Phase I — TOOLING READY, NOT RUN ON SAVIO: does the probe use the wrong Kaczmarz++ step? (written 2026-12-06)
+
+**Why.** SPRING's step is a product, eta = eta1 · eta2: a natural-gradient step times a
+Kaczmarz++ step (arXiv:2508.21022 eqs. 93–95). Only the product enters the main
+iteration. The probe has to pick a split, and with `probe_lr` = eta it picks eta1 = 1.
+Linearised about a solution, with P_S = J_S⁺J_S:
+
+    main :  φ' = β(I − P_S)φ + J_S⁺[L J e]_S ,   e' = e − eta φ'
+    probe:  φ' = β(I − P_S)φ + J_S⁺[  J e]_S ,   e' = e − probe_lr φ'
+
+L f = −½∇²f − ∇logψ·∇f maps a move f of log|ψ| to the change of the local energy. The
+probe is the main iteration with L replaced by the identity. If L ≈ h along the
+directions the optimizer moves in, the two match when `probe_lr = eta_applied · h`:
+eta1 = 1/h, eta2 = eta·h, and h is an energy in Hartree (eta is an imaginary-time step).
+The probe as run assumes h = 1 Ha. E17 already shows β rising as the probe step falls
+(1 − β: 0.004 → 0.002 for eta 0.002 → 0.0005), so h ≫ 1 would mean the probe certifies
+more momentum than the main iteration tolerates. **This is a hypothesis; nothing below
+has been measured on N2.**
+
+**Proposed fix if it holds (no new hyperparameter):** `probe_lr = eta_applied · ĥ`, with
+ĥ measured in-run every `lb_window` steps by one extra local-energy evaluation.
+
+**Prediction, fixed before the runs.** (a) ĥ along the applied update is clearly larger
+on N2-4.0 at 10k than on N2-eq and CO at 10k, and rises along the N2 bond scan. (b) On
+the frozen 10k systems the controller's β falls as the probe step rises, reaching
+≤ 0.99 on N2-4.0 at the matched step (E16: 0.995 diverges 2/3, 0.99 survives) while
+staying ≈ 0.995 on N2-eq and CO. **Either failing kills the fix:** equal ĥ across
+systems cannot separate them (β ≈ 0.996 is what wins on N2-eq and CO), and a β that
+does not fall with the probe step cannot be lowered this way whatever ĥ is.
+
+**What is ready.**
+- `vmcnet/updates/energy_scale.py` (+ `tests/units/updates/test_energy_scale.py`): the
+  estimators. `cov(f, Lf)/var(f)` with Lf the parameter-JVP of the local energy, and
+  the Dirichlet form ½E|∇f|²/var(f). Tested on the harmonic oscillator, where the
+  energy scale along each parameter is an exact Hermite eigenvalue (2 and 1).
+- `slurm/i1_energy_scale.py` / `.sbatch` (**I1**, 19 tasks, ~4 GPU-h): at a checkpoint,
+  rebuilds the run's own update and measures ĥ along it (and along the momentum, the
+  fresh part, the probe's directions and a random direction) on the walkers that built
+  the step and on held-out walkers, by linear response and by finite difference of the
+  actual step, with and without the run's clipping. Cells: N2-4.0 E14 s0–s2 and its
+  SPRING(0.99) arm, N2-eq and CO D10 s0–s2, the G1 bond scan, C2 4.66, CO 4.31, all at
+  10k, plus the H1 dense replay from event −2000 to −20.
+- `slurm/i2_probe_step_calibration.sbatch` (**I2**, 18 tasks, ~8 GPU-h):
+  `h1_frozen_probe.py --probe-lr-mult {1,3,10,30,100,300}` on N2-4.0, N2-eq and CO
+  frozen at 10k. Gives β(probe step) for a fresh controller and whether the run's own β
+  still contracts at each step. In these runs `probe_lr` is 0.002 and the applied step
+  at 10k is 0.001·cap, so the matched multiplier is m* = 0.5·cap·ĥ.
+
+**Local check (LiH, 200 walkers, small FermiNet; a toy, not evidence about N2).**
+- Finite difference and linear response agree on held-out walkers (2.05 vs 2.06, 2.29
+  vs 2.30, 2.28 vs 2.29 Ha at three checkpoints), so the step is in the linear regime
+  and the JVP is right.
+- ĥ along the update is 2.1–2.3 Ha at all three checkpoints (SPRING(0.99): 2.1), 2–4×
+  a random direction (0.5–1.0 Ha). With the run's clipping it is 1.6–1.7.
+- **The Dirichlet form is invalid for fermions.** It reads 1.4–1.8× high: any direction
+  that moves the nodes has f ~ 1/d near the node, so ψ²|∇f|² is not integrable. Use the
+  linear-response value; `dir` stays in the output as a diagnostic only.
+- **β against the probe step, frozen at the last checkpoint (run's probe step 0.02, 3
+  targets, 2,000 steps):** the fresh controller picks β 0.9917 at 0.1×, 0.9849 at 1×,
+  0.9857 at 10×. β falls up to the run's step and is **flat above it**, which is the
+  wrong shape for prediction (b). At 50× (probe step 1.0) the probe **diverges** at the
+  run's β (g 1.022/step) and the fresh controller goes to **β = 1.0**, because r_ip > 1
+  is clipped to 1. So a matched probe step that makes the probe unstable would raise
+  momentum under the present controller; the fix needs a controller that lowers β on
+  r_ip > 1. One toy system; I2 measures the same curve on N2-4.0, N2-eq and CO.
+
+**Not explained by this hypothesis:** H1's frozen probe diverges at every β, 0.99
+included, at step 0.002 from event −500 on. A smaller step cannot destabilise a linear
+recursion, so the step mismatch could explain how the run reaches that state, not the
+state itself.
+
+**Next action:** `sbatch slurm/i1_energy_scale.sbatch` and
+`sbatch slurm/i2_probe_step_calibration.sbatch` (independent, ~12 GPU-h together), then
+`python slurm/i1_energy_scale.py --summary .../phase_i/i1_energy_scale` and
+`python slurm/h1_frozen_probe.py --summary .../phase_i/i2_probe_step`. Implement the
+in-run ĥ only if both predictions hold.
 
 ### Phase D — superseded header (the plan, as written before the runs)
 
@@ -2225,6 +2404,20 @@ Two more found while writing the E9/E11 reports:
     `find -newermt <date>` tests the run directory's last-modified time, which was
     before the sync date (a filter on the sync date matched 0 of 72), so use the
     submission date or earlier.
+- **Phase I (2026-12-06):** `vmcnet/updates/energy_scale.py` and its unit tests;
+  `slurm/i1_energy_scale.py` / `.sbatch`; `slurm/i2_probe_step_calibration.sbatch`;
+  `h1_frozen_probe.py --probe-lr-mult` (default 1 = unchanged; its summary now prints
+  the probe step). Both sbatch files were dry-run for every array index under their
+  own shell options with `python` stubbed.
+- **Phase G follow-up, G4/G5 (2026-10-31):**
+  - Presets `C2_{3.26,3.73,4.19,4.66}` and `CO_{3.02,3.45,3.88,4.31}`: 1.39/1.59/1.79/
+    1.98x each molecule's preset equilibrium, matching N2 at 2.8/3.2/3.6/4.0 Bohr.
+  - `slurm/g4_c2_stretch_scan.sbatch` (32 runs), `slurm/g5_co_stretch_scan.sbatch`
+    (37: the two arms plus SS-SPRING seeds 5-9 at CO 4.0, `G_EXTRA` in the parsers).
+  - Gotcha, cost one resubmission: an index-decoding check run without `set -u`
+    passes a script that dies under it (unset `SYS_I` silently became index 0). Test
+    sbatch scripts by running them end to end under their own shell options, with
+    `python`/`vmc-molecule` stubbed; that check is how the G5 fix was verified.
 
 ## 9. How to keep this document current
 
@@ -2258,8 +2451,11 @@ than measured — they are just as expensive to rediscover.
    to stability*, and never write "never lost" again. **Phase G (2026-10-29) widened
    the counterexample's scope precisely:** SS-SPRING also diverges on N2 at 3.2 and 3.6
    Bohr and on CO at 4.0 Bohr, and is clean on C2, stretched H10 and both H4 squares —
-   so the exception is "stretched heavy-atom multiple bonds", not "strongly correlated
-   systems" (§4 item 16, §5 Phase G).
+   so the exception is not "strongly correlated systems" (§4 item 16, §5 Phase G).
+   **G4/G5 (2026-11-13) narrowed it further:** at matched stretch ratios C2 never
+   diverges and CO only rarely (3/25), so the exception is **stretched N2**, with
+   occasional failures on CO at 1.84-1.98x. Do not write "stretched dimers" or
+   "stretched heavy-atom multiple bonds".
 2. **All planned compute is done.** Phases A-E: 617 runs, plus 23 in the E15-E19
    stretched-N2 follow-up. Phase D is 169/172 (the 3 misses are the appended mu=0.999
    molecular arm, which diverged at eta/(1-mu)=2); Phase E's misses and every E15-E19
@@ -2282,6 +2478,9 @@ than measured — they are just as expensive to rediscover.
    - The earlier options stand as ablations, not the method:
      - Cap β at 0.99. It tunes the knob Claim A leaves untuned.
      - Scale `norm_constraint` with the schedule.
+   - **Phase I (2026-12-06) is the current open thread:** the probe-step hypothesis
+     (§5 Phase I). Next action: submit I1 and I2 and read both summaries against the
+     prediction written there.
    - **Or report it as it stands**: "at momentum ≳0.995 the realized step is too large on
      stretched N2; the trust region delays divergence but does not prevent it." That is
      honest and complete without further compute.
