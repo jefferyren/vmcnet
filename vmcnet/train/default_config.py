@@ -328,6 +328,10 @@ def get_default_vmc_config() -> Dict:
                 # SPRING hyperparams (mu is the INITIAL beta)
                 "mu": 0.0,
                 "damping": 1e-3,
+                # Gram-tied damping: when > 0, the main and probe dampings become
+                # max(absolute value, relative_damping * largest Gram eigenvalue).
+                # 0 = off (absolute damping only).
+                "relative_damping": 0.0,
                 "constrain_norm": True,
                 "norm_constraint": 1e-3,
                 # Adaptive-beta / probe hyperparams

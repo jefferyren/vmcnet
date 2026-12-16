@@ -98,6 +98,11 @@ EXPERIMENTS = {
                                 i % 3)),
     "E15": dict(pattern="slurm-e15-n2-seedcheck-*_{idx}.out", ntasks=5, nepochs=100000,
                 cell=lambda i: ("ssu_defaults", i + 3)),
+    # I4: SS-SPRING on N2 at 4.0 Bohr with the damping tied to the Gram scale (tasks
+    # 0-7, seeds 0-7) and two unchanged control seeds (tasks 8-9).
+    "I4": dict(pattern="slurm-i4-n2-gram-damping-*_{idx}.out", ntasks=10,
+               nepochs=100000,
+               cell=lambda i: ("ssu_reldamp", i) if i < 8 else ("ssu_absdamp", i - 8)),
     # SPRING proper is not the arm that blew up on this system -- SS-SPRING was -- but
     # mu=0.995 is a longer momentum tail than anything E14 ran here, so check rather
     # than assume. Index is the seed; seeds 0-2, shared with E14's SPRING arm.

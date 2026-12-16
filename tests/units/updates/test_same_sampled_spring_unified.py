@@ -495,3 +495,206 @@ def test_parse_optimizer_config_dispatches_new_type():
     src = inspect.getsource(poc.initialize_optimizer)
     assert "same_sampled_spring_unified" in src
     assert hasattr(poc, "initialize_same_sampled_spring_unified")
+
+
+# --- Gram-tied (relative) damping and Gram diagnostics -------------------------------
+
+
+def _one_step(nchains=9, log_psi_apply=_log_psi_apply, **step_kwargs):
+    """Run one SS-SPRING step from a non-trivial state; return (updates, new_state)."""
+    params, positions, _ = _operator_setup(nchains=nchains)
+    kwargs = dict(
+        damping=1e-3,
+        probe_damping=1e-3,
+        p=4,
+        probe_lr=0.05,
+        adaptive_eta=False,
+        adaptive_probe=False,
+    )
+    kwargs.update(step_kwargs)
+    step_fn = get_same_sampled_spring_unified_step(
+        log_psi_apply, lambda t: 0.05, **kwargs
+    )
+    prev = jax.tree_map(
+        lambda x: 0.1 * jax.random.normal(jax.random.PRNGKey(7), x.shape), params
+    )
+    x_star = jax.tree_map(
+        lambda x: jax.random.normal(jax.random.PRNGKey(11), x.shape), params
+    )
+    state = _make_state(params, p=4, beta=0.9, phi=prev)._replace(x_star=x_star)
+    energies = jax.random.normal(jax.random.PRNGKey(8), (positions.shape[0],))
+    return step_fn(energies, params, positions, state)
+
+
+def _gram_eigenvalues(nchains=9, log_psi_apply=_log_psi_apply):
+    params, positions, _ = _operator_setup(nchains=nchains)
+    kernel_fn = nt.empirical_kernel_fn(log_psi_apply, vmap_axes=0, trace_axes=())
+    _, _, tvals, _ = _build_operators(kernel_fn, log_psi_apply, params, positions)
+    return tvals
+
+
+def _assert_trees_close(a, b, rtol):
+    # Compared as flat vectors against the size of the whole vector: some leaves are
+    # exactly zero in exact arithmetic (b2's gradient is constant and is centred away).
+    flat_a = jax.flatten_util.ravel_pytree(a)[0]
+    flat_b = jax.flatten_util.ravel_pytree(b)[0]
+    scale = float(jnp.max(jnp.abs(flat_b)))
+    np.testing.assert_allclose(flat_a, flat_b, rtol=0, atol=rtol * scale)
+
+
+def test_relative_damping_zero_is_the_absolute_damping():
+    """Test that relative_damping=0 leaves the step bit-identical to the default."""
+    updates, state = _one_step()
+    updates_rel, state_rel = _one_step(relative_damping=0.0)
+    for a, b in zip(
+        jax.tree_util.tree_leaves((updates, state)),
+        jax.tree_util.tree_leaves((updates_rel, state_rel)),
+    ):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_relative_damping_uses_fraction_of_largest_gram_eigenvalue():
+    """Test that main and probe solves both damp by relative_damping * gram_max."""
+    c = 0.05
+    damp = float(c * _gram_eigenvalues()[-1])
+    assert damp > 1e-3  # above the absolute floor, so the relative term is in force
+    updates, state = _one_step(relative_damping=c)
+    updates_abs, state_abs = _one_step(damping=damp, probe_damping=damp)
+    _assert_trees_close(updates, updates_abs, rtol=1e-4)
+    _assert_trees_close(state.phi_probe, state_abs.phi_probe, rtol=1e-4)
+    # And it is a different step from the one with the absolute damping alone.
+    updates_default, _ = _one_step()
+    diff = jax.tree_map(lambda a, b: a - b, updates, updates_default)
+    assert float(tree_inner_product(diff, diff)) > 0.0
+
+
+def test_relative_damping_never_goes_below_the_absolute_damping():
+    """Test that the absolute damping is a floor under the relative one."""
+    c = 1e-9
+    assert float(c * _gram_eigenvalues()[-1]) < 1e-3
+    updates, state = _one_step(relative_damping=c)
+    updates_abs, state_abs = _one_step()
+    _assert_trees_close(updates, updates_abs, rtol=1e-6)
+    _assert_trees_close(state.phi_probe, state_abs.phi_probe, rtol=1e-6)
+
+
+def test_relative_damping_makes_step_scale_covariant():
+    """Test that rescaling the Jacobian by s rescales the fresh step by exactly 1/s."""
+    # With damping proportional to the Gram scale, (s^2 T + c s^2 gram_max)^-1 is
+    # s^-2 times the unscaled inverse, so the solve regularises the same directions
+    # whatever the overall size of the Jacobian. An absolute damping does not.
+    s = 8.0
+
+    def scaled(params, x):
+        return s * _log_psi_apply(params, x)
+
+    def fresh_step(**kwargs):
+        # beta = 0 isolates the fresh solve: updates = -eta * A^T (T + damp)^-1 eps.
+        params, positions, _ = _operator_setup(nchains=9)
+        step_fn = get_same_sampled_spring_unified_step(
+            kwargs.pop("log_psi_apply"),
+            lambda t: 0.05,
+            probe_damping=0.0,
+            p=4,
+            probe_lr=0.05,
+            adaptive_eta=False,
+            adaptive_probe=False,
+            **kwargs,
+        )
+        state = _make_state(params, p=4, beta=0.0)
+        energies = jax.random.normal(jax.random.PRNGKey(8), (positions.shape[0],))
+        return step_fn(energies, params, positions, state)[0]
+
+    c = 0.05
+    base = fresh_step(log_psi_apply=_log_psi_apply, damping=0.0, relative_damping=c)
+    big = fresh_step(log_psi_apply=scaled, damping=0.0, relative_damping=c)
+    _assert_trees_close(jax.tree_map(lambda x: s * x, big), base, rtol=2e-3)
+
+    # Control: the same absolute damping on both is NOT scale covariant.
+    damp = float(c * _gram_eigenvalues()[-1])
+    base_abs = fresh_step(log_psi_apply=_log_psi_apply, damping=damp)
+    big_abs = fresh_step(log_psi_apply=scaled, damping=damp)
+    diff = jax.tree_map(lambda a, b: s * a - b, big_abs, base_abs)
+    rel = float(tree_inner_product(diff, diff) / tree_inner_product(base_abs, base_abs))
+    assert rel > 1e-2
+
+
+def test_step_diagnostics_report_gram_scale_and_damping():
+    """Test that return_diagnostics adds the Gram spectrum summary to the output."""
+    tvals = _gram_eigenvalues()
+    c = 0.05
+    updates, state, diag = _one_step(relative_damping=c, return_diagnostics=True)
+    np.testing.assert_allclose(diag["gram_max"], tvals[-1], rtol=1e-6)
+    np.testing.assert_allclose(diag["gram_min"], tvals[0], rtol=1e-6)
+    np.testing.assert_allclose(diag["damping_eff"], c * tvals[-1], rtol=1e-6)
+    # Localisation of the top eigenvector over walkers: between 1/N and 1.
+    assert 1.0 / 9 - 1e-6 <= float(diag["gram_top_weight"]) <= 1.0
+    # Largest centred row norm over the median one: at least 1.
+    assert float(diag["gram_row_ratio"]) >= 1.0
+    # The diagnostics do not change the step.
+    updates_plain, state_plain = _one_step(relative_damping=c)
+    for a, b in zip(
+        jax.tree_util.tree_leaves((updates, state)),
+        jax.tree_util.tree_leaves((updates_plain, state_plain)),
+    ):
+        np.testing.assert_array_equal(a, b)
+
+
+def test_gram_row_ratio_matches_explicit_centred_jacobian_rows():
+    """Test gram_row_ratio against row norms of an explicitly built Jacobian."""
+    params, positions, _ = _operator_setup(nchains=9)
+    jac = jax.jacobian(lambda p: _log_psi_apply(p, positions))(params)
+    rows = jnp.concatenate(
+        [
+            leaf.reshape(positions.shape[0], -1)
+            for leaf in jax.tree_util.tree_leaves(jac)
+        ],
+        axis=1,
+    )
+    centred = rows - jnp.mean(rows, axis=0, keepdims=True)
+    row_sq = jnp.sum(centred**2, axis=1)
+    _, _, diag = _one_step(return_diagnostics=True)
+    np.testing.assert_allclose(
+        diag["gram_row_ratio"], jnp.max(row_sq) / jnp.median(row_sq), rtol=1e-3
+    )
+
+
+def test_update_param_fn_logs_gram_metrics_and_honours_relative_damping():
+    """Test that the training update logs the Gram metrics and the damping used."""
+    params, positions, _ = _operator_setup(nchains=8)
+    tvals = _gram_eigenvalues(nchains=8)
+
+    def run(config):
+        update_param_fn, opt_state, key = initialize_same_sampled_spring_unified(
+            _log_psi_apply,
+            _energy_and_statistics_fn,
+            params,
+            get_position_fn=lambda d: d,
+            update_data_fn=lambda d, p_: d,
+            learning_rate_schedule=lambda t: 0.05,
+            optimizer_config=config,
+            key=jax.random.PRNGKey(0),
+            record_param_l1_norm=False,
+            apply_pmap=False,
+        )
+        return update_param_fn(params, positions, opt_state, key)[3]
+
+    # A config written before the option existed has no relative_damping key.
+    metrics = run(_config())
+    np.testing.assert_allclose(metrics["gram_max"], tvals[-1], rtol=1e-6)
+    np.testing.assert_allclose(metrics["gram_min"], tvals[0], rtol=1e-6)
+    np.testing.assert_allclose(metrics["damping_eff"], 1e-3, rtol=1e-6)
+    assert "gram_top_weight" in metrics and "gram_row_ratio" in metrics
+
+    config = _config()
+    config.relative_damping = 0.05
+    metrics = run(config)
+    np.testing.assert_allclose(metrics["damping_eff"], 0.05 * tvals[-1], rtol=1e-6)
+
+
+def test_default_config_relative_damping_is_off():
+    """Test that the default config leaves the Gram-tied damping switched off."""
+    from vmcnet.train.default_config import get_default_vmc_config
+
+    block = get_default_vmc_config()["optimizer"]["same_sampled_spring_unified"]
+    assert block["relative_damping"] == 0.0

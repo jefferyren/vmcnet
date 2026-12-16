@@ -8,7 +8,7 @@ adaptive-``beta`` schedule. See
 ``docs/superpowers/specs/2026-07-02-same-sampled-spring-unified-design.md``.
 """
 
-from typing import Callable, NamedTuple
+from typing import Any, Callable, Dict, NamedTuple
 
 import chex
 import jax
@@ -138,6 +138,28 @@ def _build_operators(
     return apply_A, apply_AT, tvals, tvecs
 
 
+def _gram_diagnostics(tvals: Array, tvecs: Array) -> Dict[str, Array]:
+    """Summarise the sampled Gram matrix T from its eigendecomposition.
+
+    Returns:
+        gram_max, gram_min: largest and smallest eigenvalue of T (before the
+            negative-eigenvalue clip; a negative gram_min is float32 error).
+        gram_top_weight: largest squared entry of the top eigenvector, i.e. the share
+            of the top eigenvalue carried by a single walker (1/N if spread evenly).
+        gram_row_ratio: largest over median centred per-walker row norm
+            |O_i - mean O|^2, read off the diagonal of T.
+    """
+    nchains = tvals.shape[0]
+    # diag(T) = sum_k tvecs[i, k]^2 tvals[k]; minus the constant mode's 1/N.
+    row_sq = jnp.sum(tvecs**2 * tvals[None, :], axis=1) - 1.0 / nchains
+    return {
+        "gram_max": tvals[-1],
+        "gram_min": tvals[0],
+        "gram_top_weight": jnp.max(tvecs[:, -1] ** 2),
+        "gram_row_ratio": jnp.max(row_sq) / jnp.median(row_sq),
+    }
+
+
 def _adaptive_beta_update(
     residual_buffer: Array,
     probe_res_norm: Array,
@@ -235,10 +257,9 @@ def get_same_sampled_spring_unified_step(
     probe_lr: float,
     adaptive_eta: bool,
     adaptive_probe: bool,
-) -> Callable[
-    [Array, P, Array, SameSampledSPRINGUnifiedState],
-    Tuple[P, SameSampledSPRINGUnifiedState],
-]:
+    relative_damping: float = 0.0,
+    return_diagnostics: bool = False,
+) -> Callable[..., Any]:
     """Get the same_sampled_spring_unified step kernel.
 
     Returns a pure function `step(centered_local_energies, params, positions, state)`
@@ -246,6 +267,12 @@ def get_same_sampled_spring_unified_step(
     parameter delta already scaled by `-eta_main`. The main SPRING solve and the probe
     solve reuse the same operators and single eigendecomposition; only their additive
     damping differs.
+
+    With `relative_damping` > 0 both dampings are tied to the scale of the sampled Gram
+    matrix: each becomes ``max(absolute value, relative_damping * gram_max)``, where
+    gram_max is the largest eigenvalue of T on the current walkers. The regularisation
+    then cuts the same relative part of the spectrum whatever the overall size of the
+    Jacobian, and the absolute value remains a floor.
 
     Args:
         log_psi_apply: maps (params, positions) -> log|psi|, shape (nchains,).
@@ -257,6 +284,10 @@ def get_same_sampled_spring_unified_step(
         adaptive_eta: if True, eta_main = decay(t) * (1 - beta*(1 - eta0)) with
             eta0 = lr(0) and decay(t) = lr(t)/eta0 (see _adaptive_eta_main); else lr(t).
         adaptive_probe: if True, the probe step uses eta_main instead of probe_lr.
+        relative_damping: damping as a fraction of the largest Gram eigenvalue, applied
+            to the main and the probe solve; 0 (default) keeps the absolute dampings.
+        return_diagnostics: if True, the step returns a third output, the dict of
+            `_gram_diagnostics` plus the main damping actually used ("damping_eff").
 
     Returns:
         The step kernel described above.
@@ -271,7 +302,7 @@ def get_same_sampled_spring_unified_step(
         params: P,
         positions: Array,
         state: SameSampledSPRINGUnifiedState,
-    ) -> Tuple[P, SameSampledSPRINGUnifiedState]:
+    ) -> Any:
         nchains = positions.shape[0]
         sqrt_n = jnp.sqrt(nchains)
         beta = state.beta
@@ -281,7 +312,16 @@ def get_same_sampled_spring_unified_step(
         )
         tvals_clipped = jnp.maximum(tvals, 0.0)
 
-        def solve(rhs: Array, damp: chex.Scalar) -> Array:
+        # Gram-tied damping. The Python branch keeps the default (relative_damping
+        # == 0) graph identical to the absolute-damping one.
+        damping_main: chex.Numeric = damping
+        damping_probe: chex.Numeric = probe_damping
+        if relative_damping > 0.0:
+            gram_tied = relative_damping * tvals[-1]
+            damping_main = jnp.maximum(damping, gram_tied)
+            damping_probe = jnp.maximum(probe_damping, gram_tied)
+
+        def solve(rhs: Array, damp: chex.Numeric) -> Array:
             # Mirrors the exact operation order of base SPRING's
             # `Tvecs @ jnp.diag(1 / Tvals) @ Tvecs.T @ epsilon_tilde` (spring.py:175):
             # the mathematically-equivalent (Tvecs.T @ rhs) / Tvals two-matvec form
@@ -292,7 +332,7 @@ def get_same_sampled_spring_unified_step(
         # ---- main SPRING (identical to base SPRING; beta is dynamic, from state) ----
         epsilon_bar = centered_local_energies / sqrt_n
         rhs_main = epsilon_bar - apply_A(multiply_tree_by_scalar(state.phi, beta))
-        dual_main = solve(rhs_main, damping)
+        dual_main = solve(rhs_main, damping_main)
         step_primal = apply_AT(dual_main)
         phi_new = jax.tree_map(lambda s, ph: s + beta * ph, step_primal, state.phi)
 
@@ -322,7 +362,7 @@ def get_same_sampled_spring_unified_step(
             state.z_probe,
             state.phi_probe,
         )
-        v = solve(apply_A(probe_in), probe_damping)
+        v = solve(apply_A(probe_in), damping_probe)
         w = apply_AT(v)
         phi_probe_new = jax.tree_map(lambda w_, ph: w_ + beta * ph, w, state.phi_probe)
         z_probe_new = jax.tree_map(
@@ -357,6 +397,10 @@ def get_same_sampled_spring_unified_step(
             step=state.step + 1,
             r_ip=r_ip,
         )
+        if return_diagnostics:
+            diagnostics = _gram_diagnostics(tvals, tvecs)
+            diagnostics["damping_eff"] = jnp.asarray(damping_main, dtype=tvals.dtype)
+            return updates, new_state, diagnostics
         return updates, new_state
 
     return step
@@ -474,6 +518,7 @@ def initialize_same_sampled_spring_unified(
         update_data_fn: function which updates data for new params.
         learning_rate_schedule: step -> base learning rate.
         optimizer_config: ConfigDict with keys learning_rate, mu, damping,
+            relative_damping (optional, default 0),
             constrain_norm, norm_constraint, lb_window, probe_lr, probe_damping,
             adaptive_eta, and adaptive_probe.
         key: PRNGKey used to draw the probe target `x_star`.
@@ -506,6 +551,9 @@ def initialize_same_sampled_spring_unified(
         probe_lr,
         bool(optimizer_config.adaptive_eta),
         bool(optimizer_config.adaptive_probe),
+        # .get: configs saved before this option existed have no such key.
+        relative_damping=float(optimizer_config.get("relative_damping", 0.0)),
+        return_diagnostics=True,
     )
 
     def init_state(local_params: P, subkey: PRNGKey) -> SameSampledSPRINGUnifiedState:
@@ -526,7 +574,7 @@ def initialize_same_sampled_spring_unified(
     def optimizer_apply(energy, local_energies, params, optimizer_state, data):
         positions = get_position_fn(data)
         centered_local_energies = local_energies - energy
-        updates, optimizer_state = step_fn(
+        updates, optimizer_state, gram_metrics = step_fn(
             centered_local_energies, params, positions, optimizer_state
         )
         opt_metrics = get_update_norm_diagnostics(
@@ -537,6 +585,7 @@ def initialize_same_sampled_spring_unified(
         if optimizer_config.constrain_norm:
             updates = constrain_norm(updates, optimizer_config.norm_constraint)
         params = optax.apply_updates(params, updates)
+        opt_metrics.update(gram_metrics)
         return params, optimizer_state, opt_metrics
 
     update_param_fn = construct_same_sampled_spring_unified_update_param_fn(
