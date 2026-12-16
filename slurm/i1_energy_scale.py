@@ -242,7 +242,11 @@ def run_checkpoint(logdir, label, path, event, args):
     names = ("update", "fresh", "momentum", "random") + tuple(extra_directions(state))
 
     def energies(p, positions):
-        raw = jax.vmap(local_energy_fn, in_axes=(None, 0))(p, positions)
+        # Chunked like the derivatives: all 1000 walkers at once OOMs a 2080 Ti on
+        # 14-electron systems (8 GB allocation, job 43378372).
+        raw = energy_scale._map_over_walkers(
+            lambda x: local_energy_fn(p, x), positions, batch
+        )
         energy, clipped, stats = physics.core.get_clipped_energies_and_stats(
             raw, positions.shape[0], clipping_fn, nan_safe
         )
