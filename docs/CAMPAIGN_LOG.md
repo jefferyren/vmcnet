@@ -1,7 +1,16 @@
 # Campaign log — SS-SPRING vs SPRING vs PRIME-SR
 
 **Handoff document.** Read this first in a new session; it is self-contained. Last
-updated 2026-12-06: §5 **Phase I** added (hypothesis: the probe runs at the wrong
+updated 2026-12-16: §5 **Phase I, I2 RESULT** (frozen-system calibration: the
+controller's β rises with the probe step on N2-eq, CO and N2-4.0, so the proposed
+curvature-matched probe step is dead with the present controller, §4 item 17; N2-4.0
+tolerates a ~3× smaller Kaczmarz++ step than the other two). I1 is partial (C2 4.66
+only, ĥ = 7.9 Ha; the rest ran out of GPU memory and are resubmitted). The I2 files
+also show stretched N2's Gram ~8× larger than N2-eq's or CO's at 10k; **I3** (Gram
+scale across the stretch scans) is written and parked; **I4** (full 100k N2-4.0 runs
+with the damping tied to the Gram scale, new `relative_damping` option) is written,
+not run. Before
+that, 2026-12-06: §5 **Phase I** added (hypothesis: the probe runs at the wrong
 Kaczmarz++ step because eta = eta1·eta2 and the split is set by an energy scale h;
 measurement tooling written and checked locally, **nothing run on Savio yet**). Before
 that, 2026-11-13: §5 **Phase G follow-up (G4/G5)**: at the same multiples of their
@@ -333,6 +342,13 @@ twin CO. **§5 Phase F
 (2026-10-01) lists the candidate upstream causes, each with a test:** numerical
 breakdown of the float32 Gram solve, heavy-tailed per-walker Jacobian rows, raw
 electron–nuclear input features at a long bond, and slow inter-atom MCMC mixing.
+
+17. **A larger probe step lowers the controller's β** (so matching the probe step to
+    eta·h would cut momentum where h is large). **Refuted** (I2, 2026-12-16). On N2-eq,
+    CO and N2-4.0 frozen at 10k, a fresh controller picks β 0.992 at the as-run step
+    0.002, 0.996–0.997 at 0.006–0.06, and 1.0 from 0.2 up, where the probe is unstable.
+    β only rises with the probe step. Do not re-propose a probe-step change as a way
+    to reduce momentum without also changing the controller (§5 Phase I).
 
 ## 5. Experiment-by-experiment
 
@@ -2067,7 +2083,7 @@ recursion on 1,000 fresh MCMC walkers per step, with β fixed at 0.99, 0.995 and
   event −500; snapshots between 10k and 13.8k to find the onset; the saved time series
   and Gram spectrum.
 
-### Phase I — TOOLING READY, NOT RUN ON SAVIO: does the probe use the wrong Kaczmarz++ step? (written 2026-12-06)
+### Phase I — I2 READ 2026-12-16 (prediction (b) FAILED, fix as proposed is dead); I1 not yet read: does the probe use the wrong Kaczmarz++ step? (written 2026-12-06)
 
 **Why.** SPRING's step is a product, eta = eta1 · eta2: a natural-gradient step times a
 Kaczmarz++ step (arXiv:2508.21022 eqs. 93–95). Only the product enters the main
@@ -2083,7 +2099,9 @@ directions the optimizer moves in, the two match when `probe_lr = eta_applied ·
 eta1 = 1/h, eta2 = eta·h, and h is an energy in Hartree (eta is an imaginary-time step).
 The probe as run assumes h = 1 Ha. E17 already shows β rising as the probe step falls
 (1 − β: 0.004 → 0.002 for eta 0.002 → 0.0005), so h ≫ 1 would mean the probe certifies
-more momentum than the main iteration tolerates. **This is a hypothesis; nothing below
+more momentum than the main iteration tolerates. **[Corrected 2026-12-16: I2 shows the
+opposite on frozen N2-eq, CO and N2-4.0 — the controller's β RISES with the probe step.
+E17's trend is not a probe-step effect. See I2 RESULT below.]** **This is a hypothesis; nothing below
 has been measured on N2.**
 
 **Proposed fix if it holds (no new hyperparameter):** `probe_lr = eta_applied · ĥ`, with
@@ -2138,11 +2156,172 @@ included, at step 0.002 from event −500 on. A smaller step cannot destabilise 
 recursion, so the step mismatch could explain how the run reaches that state, not the
 state itself.
 
-**Next action:** `sbatch slurm/i1_energy_scale.sbatch` and
-`sbatch slurm/i2_probe_step_calibration.sbatch` (independent, ~12 GPU-h together), then
-`python slurm/i1_energy_scale.py --summary .../phase_i/i1_energy_scale` and
-`python slurm/h1_frozen_probe.py --summary .../phase_i/i2_probe_step`. Implement the
-in-run ĥ only if both predictions hold.
+**I2 RESULT (read 2026-12-16; 18 tasks, θ frozen at 10k, 3,000 steps, 2 targets).**
+β chosen by a fresh controller, and the per-step factor g of the held-out residual at
+fixed β (g > 1 = growing):
+
+| probe step | CO: β / g(0.99) / g(run) | N2-eq: β / g(0.99) / g(run) | N2-4.0: β / g(0.99) / g(run) |
+|---|---|---|---|
+| 0.002 (as run) | 0.9921 / 0.9981 / 0.9981 | 0.9922 / 0.9981 / 0.9980 | blow-up, see below |
+| 0.006 | 0.9962 / 0.9998 / 0.9998 | 0.9964 / 0.9998 / 0.9998 | 0.9965 / 0.9998 / 0.9998 |
+| 0.02 | 0.9965 / 0.9998 / 0.9998 | 0.9969 / 0.9999 / 0.9999 | 0.9972 / 0.9998 / 0.9998 |
+| 0.06 | 0.9972 / 0.9998 / 0.9997 | 0.9971 / 0.9999 / 0.9998 | 0.9991 / 0.9998 / 0.9997 |
+| 0.2 | 0.9998 / 0.9997 / **1.0020** | 1.0000 / 0.9997 / **1.0017** | 1.0000 / **1.0126** / **1.0165** |
+| 0.6 | 1.0000 / **1.0103** / **1.0134** | 1.0000 / **1.0086** / **1.0117** | blow-up (g 1.36) |
+
+- **Prediction (b) failed on all three systems.** β rises with the probe step (0.992 →
+  0.996 → 0.997) and goes to 1.0 once the probe is unstable (r_ip > 1 clipped to 1).
+  It never falls. By the kill condition written above, **`probe_lr = eta·ĥ` with the
+  present controller is dead whatever ĥ is**: a larger probe step can only raise
+  momentum. The LiH toy showed the same shape. Entered as §4 item 17.
+- **Why β rises (inference from the drop column, not tested):** at 0.002 the probe is
+  still contracting after 3,000 steps (g 0.998, −2.5 decades). At ≥ 0.006 it reaches
+  about −3 decades sooner and then sits there (g 0.9998). The controller reads that
+  plateau as slow convergence and raises β. So above the as-run step β tracks how soon
+  the residual stops falling, not a contraction rate.
+- **The run's β does have a step limit, and N2-4.0's is lower.** At the run's β
+  (0.996) every system contracts at step 0.06 and grows at 0.2. At β = 0.99 CO and
+  N2-eq still contract at 0.2 and grow at 0.6; N2-4.0 already grows at 0.2, at
+  1.3–1.7% per step — the rate CO and N2-eq reach only at 0.6. So stretched N2
+  tolerates roughly a 3× smaller Kaczmarz++ step at a given β. This is the direct form
+  of the hypothesis and it is the part that survived.
+- **What that needs from I1.** The applied step at 10k is 0.001·cap, so the main
+  iteration reaches the 0.06–0.2 edge only if ĥ·cap is roughly 60–200 Ha. LiH gave
+  2 Ha. If I1 gives a few Ha on N2-4.0, the main iteration sits 10× or more inside the
+  stable range and the step mismatch is not the cause.
+- **Anomaly, unexplained:** N2-4.0 at the as-run step 0.002 blew up at g 1.58 on every
+  arm, while 0.006–0.06 on the same checkpoint contract and H1 saw clean contraction
+  (g 0.998) at this checkpoint and step. The 0.6 row is as violent (g 1.36). CO and
+  N2-eq grow by ~1% per step when unstable, never like this. A probe step cannot
+  explain it (the MCMC seed is the same across tasks). Do not read the 0.002 and 0.6
+  N2-4.0 rows as stability measurements until the saved time series
+  (`res_hold`, `gram_min`, `gram_max`, `accept` in the .npz) show what happened.
+
+**I1, PARTIAL (read 2026-12-16): only 1 of 19 tasks has output, C2 4.66 (G4 s0, 10k).**
+The other 18 (every 14-electron system) left no .npz. **Cause confirmed: GPU
+out-of-memory** in the local-energy JVP at `--batch-size 250` (one 8.7 GB allocation).
+Resubmitted 2026-12-16 with `BATCH=100` (job 43378372, tasks 0–14 and 16–18); not
+yet read.
+- **C2 4.66: ĥ along the update = 7.9 ± 0.4 Ha on held-out walkers**, finite
+  difference 7.9 (identical), 6.8 with the run's clipping, 1.8 along a random
+  direction. cap = 1.0, eta = 0.001, so the matched step is 0.0079, 4× the probe's.
+  The Dirichlet value is 45 (5.6× high; invalid for fermions, as on LiH).
+- **0.008 is 8–25× inside the stable range I2 found (edge 0.06–0.2 at the run's β),
+  and at that step the controller gives β ≈ 0.996, the same as today.** For the
+  scalar-ĥ form of the hypothesis to explain stretched N2, ĥ there would have to be
+  8–25× C2's. Not measured yet; nothing suggests it.
+
+**The N2-4.0 blow-up at the as-run step (I2 task 0), from its time series.** Not a
+single event: all six probes, β 0.99 included, grow steadily at ~1.5× per step from
+the start and overflow at step 123. Over those steps the Gram's min eigenvalue is
+−0.0155 to −0.0163, 16× the 1e-3 damping and ~3× more negative than H1 recorded on
+this checkpoint (−0.0055 to −0.006); max eigenvalue 3,250–5,130; acceptance 0.47. A
+growth factor of 1.5 at β ≈ 0.99 needs the sampled operator to over-project by ~2.6×
+in some direction, which exact arithmetic forbids (P_S is a contraction). So this row
+is a breakdown of the float32 Gram solve, the Phase F mechanism (master lacks F4d),
+and says nothing about the probe step.
+
+**Gram spectrum per I2 file (medians over each task's steps, read 2026-12-16).** The
+first cross-system look at the Gram in this campaign:
+
+| system at 10k | gram_max | gram_min | # < damping | gram_min / damping |
+|---|---|---|---|---|
+| N2-eq (6 tasks) | 422 | −0.0011 | 391–392 | 1.1 |
+| CO (6 tasks) | 464 | −0.0025 | 347 | 2.5 |
+| N2-4.0 (5 tasks) | 3,650–3,660 | −0.0083 | 330 | 8.3 |
+| N2-4.0, task 0 (blew up) | 3,617 | −0.0159 | 321 | 15.9 |
+
+- **Stretched N2's Gram is ~8× larger** than N2-eq's or CO's at the same epoch, with
+  the same absolute damping 1e-3 on all three, so damping/gram_max is 2.7e-7 against
+  2.2–2.4e-6. Its float32 negative floor is 8× the damping; N2-eq's is 1.1×.
+- **Task 0 had twice its siblings' floor** on the same checkpoint (−0.016 vs −0.008;
+  H1 recorded −0.006), and is the one that diverged at every β. So the float32 Gram
+  error on this state varies ~3× from job to job, and the L-free probe tips over
+  somewhere between 8× and 16× the damping. gram_max also differs slightly between
+  the N2-4.0 tasks (3,617–3,662) but not between CO's, so the N2-4.0 walker paths
+  were not identical across jobs. Node not yet checked.
+- The 0.6 task had the normal floor (−0.0083) and still overflowed at step 157: that
+  row is a genuine large-step instability, far faster than CO's or N2-eq's at 0.6.
+- One checkpoint per system. Known limits: F4d already removed the float32 floor and
+  6/6 replays still failed, so the floor alone is not the cause; and within the H1
+  replay gram_max doubled (3,373 → 6,291) while gram_min stayed at −0.006.
+
+**I3 (written 2026-12-16, not run): is the Gram scale a discriminator, and where does
+it come from?** `slurm/i3_gram_scale.py` / `.sbatch` (21 tasks, ~1 GPU-h, no local
+energies so no OOM risk): 50 MCMC blocks per checkpoint, the module's own Gram, at
+every geometry with a known divergence rate — N2 at eq/2.4/2.8/3.2/3.6/4.0, CO at
+eq/3.02/3.45/3.88/4.31, C2 at 3.26/3.73/4.19/4.66 — plus the SPRING(0.99) and PRIME-SR
+arms on N2-4.0 and the H1 replay towards the event. Records the spectrum, the top
+eigenvector's localisation over walkers, the per-walker row-norm tail, the
+(mean/spread)² of the Jacobian, and log|ψ| of the largest-row walker.
+- **Prediction, fixed before the run:** gram_max is high where SS-SPRING fails (N2
+  from 3.2) and low where it does not (all C2, CO up to 3.45). **Kill:** C2 4.66 or
+  CO 4.31 as high as N2-4.0.
+- **What it decides:** a top eigenvalue carried by a few low-|ψ| walkers points to
+  clipping per-walker Jacobian rows (Phase F lever F5, never run); a delocalised one
+  points to relative rather than absolute damping.
+- Local check (LiH, 200 walkers): runs; there the top eigenvector puts 31% of its
+  weight on one walker whose log|ψ| is 3.2 below the median, and the worst block's
+  gram_max is 12× the median block's.
+
+**Where Phase I stands.** The probe-step fix is dead (I2). The scalar energy scale
+is small where measured (C2). Two things remain: (1) ĥ on N2-4.0, N2-eq and CO, which
+needs only a resubmission; (2) the stiff-mode form of the hypothesis, which a scalar
+ĥ cannot test — a frozen recursion with L inside the probe
+(φ' = β(I − P_S)φ + J_S⁺[L J e]_S, e' = e − eta φ') finds the most unstable mode of the
+linearised main iteration. Against (2): the L-free probe already diverges on stretched
+N2 (F4d replays, H1 from event −500, and the row above), which points at P_S, not L.
+
+**I4 (written 2026-12-16, not run): full 100k N2-4.0 runs with the damping tied to
+the Gram scale.** Decision 2026-12-16 (user): go straight to the full system and park
+the frozen-checkpoint steps.
+- **Change:** new SS-SPRING option `relative_damping` (default 0 = off, step
+  bit-identical). When > 0, the main and probe dampings are
+  `max(absolute, relative_damping · gram_max)`. I4 uses 2.4e-6 = 1e-3 / 422, the
+  default damping as a fraction of N2-eq's Gram scale: N2-eq unchanged, CO 1.1e-3,
+  N2-4.0 ≈ 9e-3 (at its float32 floor instead of 8× below it).
+- **Logging:** every SS-SPRING run now logs `gram_max`, `gram_min`, `damping_eff`,
+  `gram_top_weight` and `gram_row_ratio` per epoch, so I4 carries I3's measurement
+  along the real trajectory.
+- **Runs:** `slurm/i4_n2_gram_damping_100k.sbatch`. Tasks 0–7: relative damping,
+  seeds 0–7, paired with E14 s0–s2 and E15 s3–s7 (6/8 diverged; E14's three at
+  17.3k–23.6k). Tasks 8–9: unchanged control, seeds 0–1, for the Gram trace up to the
+  event. Otherwise the E14/E15 protocol. Up to ~170 GPU-h; first pass
+  `--array=0-2,8`.
+- **Reading, fixed before the run:** 0–1 of 8 diverge → it stabilises the cell; ≥4 →
+  dead as a fix; 2–3 → ambiguous. A stable arm must also match E14's SPRING(0.99)
+  eval energy (14.990 mHa) — F6 was stable and 3–8× less accurate, and was rejected.
+  Readout: `python slurm/divergence_check.py --experiment I4`.
+- **Odds, stated before the run:** roughly 1 in 3. Against it: F4d removed the float32
+  floor and replays still failed, and the Phase F precursor analysis found the floor
+  to be a constant background. For it: nothing before today scaled the damping with
+  the Gram, and the Gram scale is the first quantity that separates N2-4.0 from the
+  healthy systems at a healthy checkpoint.
+- Checked locally: 8 new unit tests (written first, seen to fail), 27 SS-SPRING unit
+  tests and the integration test pass; a real LiH `vmc-molecule` run with the flag
+  logs damping_eff = relative_damping × gram_max. Pre-existing and unrelated:
+  `test_minsr_momentum.py::test_trajectory_matches_the_paper_convex_combination[0.5]`
+  fails at 1.4e-5 relative with or without this change.
+
+**PARKED 2026-12-16 (revisit if I4 is ambiguous or fails):**
+1. **I3, Gram scale across the stretch scans** — `slurm/i3_gram_scale.sbatch`, written
+   and dry-run, ~1 GPU-h. Says whether the Gram scale tracks the divergence pattern
+   (kill: C2 4.66 or CO 4.31 as high as N2-4.0) and whether the top eigenvalue sits on
+   a few walkers or is collective.
+2. **I1, ĥ on the 14-electron cells** — resubmitted as job 43378372 (`BATCH=100`),
+   not read. Threshold from I2: the energy-scale idea needs ĥ·cap ≈ 60–200 Ha.
+   `python slurm/i1_energy_scale.py --summary .../phase_i/i1_energy_scale`.
+3. **L-in-the-probe frozen test** — not written. φ' = β(I−P_S)φ + J_S⁺[L J e]_S,
+   e' = e − ηφ' on a frozen checkpoint; success = grows on N2-4.0 at the run's β,
+   contracts at 0.99 and on N2-eq/CO. ~10–15 GPU-h. My estimate was ~1 in 4.
+4. **Per-walker Jacobian row clipping** (Phase F lever F5, never run) — the
+   alternative fix if I4's `gram_top_weight` / `gram_row_ratio` traces show the top
+   eigenvalue carried by a few walkers.
+5. **Node of I2 task 0** — `sacct -j <jobid> --format=JobID,NodeList`, to see whether
+   the doubled float32 floor on that task was a hardware effect.
+
+**Next action:** `sbatch slurm/i4_n2_gram_damping_100k.sbatch`; first look at seeds
+0–2 around epoch 25k.
 
 ### Phase D — superseded header (the plan, as written before the runs)
 
@@ -2407,7 +2586,9 @@ Two more found while writing the E9/E11 reports:
 - **Phase I (2026-12-06):** `vmcnet/updates/energy_scale.py` and its unit tests;
   `slurm/i1_energy_scale.py` / `.sbatch`; `slurm/i2_probe_step_calibration.sbatch`;
   `h1_frozen_probe.py --probe-lr-mult` (default 1 = unchanged; its summary now prints
-  the probe step). Both sbatch files were dry-run for every array index under their
+  the probe step); `slurm/i3_gram_scale.py` / `.sbatch` and
+  `slurm/i4_n2_gram_damping_100k.sbatch` (2026-12-16; I4 is in
+  `divergence_check.py`). Both sbatch files were dry-run for every array index under their
   own shell options with `python` stubbed.
 - **Phase G follow-up, G4/G5 (2026-10-31):**
   - Presets `C2_{3.26,3.73,4.19,4.66}` and `CO_{3.02,3.45,3.88,4.31}`: 1.39/1.59/1.79/
@@ -2478,9 +2659,11 @@ than measured — they are just as expensive to rediscover.
    - The earlier options stand as ablations, not the method:
      - Cap β at 0.99. It tunes the knob Claim A leaves untuned.
      - Scale `norm_constraint` with the schedule.
-   - **Phase I (2026-12-06) is the current open thread:** the probe-step hypothesis
-     (§5 Phase I). Next action: submit I1 and I2 and read both summaries against the
-     prediction written there.
+   - **Phase I is the current open thread** (§5 Phase I). I2 read 2026-12-16: the
+     probe-step fix is dead with the present controller (§4 item 17). New lead from
+     the same runs: stretched N2's Gram is ~8× larger than N2-eq's or CO's at 10k.
+     Next action: submit I4 (full N2-4.0 runs with Gram-tied damping); I3, I1 and the
+     L-in-the-probe test are parked (Phase I, "PARKED").
    - **Or report it as it stands**: "at momentum ≳0.995 the realized step is too large on
      stretched N2; the trust region delays divergence but does not prevent it." That is
      honest and complete without further compute.
