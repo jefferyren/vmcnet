@@ -100,6 +100,14 @@ EXPERIMENTS = {
                 cell=lambda i: ("ssu_defaults", i + 3)),
     # I4: SS-SPRING on N2 at 4.0 Bohr with the damping tied to the Gram scale (tasks
     # 0-7, seeds 0-7) and two unchanged control seeds (tasks 8-9).
+    # I5: the same Gram-tied damping on the six other systems of the results table.
+    # Tasks 0-19: carbon, N, O, H4, 5 seeds each; 20-25: N2_eq, CO, 3 seeds each.
+    "I5": dict(pattern="slurm-i5-table-gram-damping-*_{idx}.out", ntasks=26,
+               nepochs=100000,
+               cell=lambda i: (
+                   (f"ssu_reldamp_{('carbon', 'N', 'O', 'H4')[i // 5]}", i % 5)
+                   if i < 20 else
+                   (f"ssu_reldamp_{('N2_eq', 'CO')[(i - 20) // 3]}", (i - 20) % 3))),
     "I4": dict(pattern="slurm-i4-n2-gram-damping-*_{idx}.out", ntasks=10,
                nepochs=100000,
                cell=lambda i: ("ssu_reldamp", i) if i < 8 else ("ssu_absdamp", i - 8)),

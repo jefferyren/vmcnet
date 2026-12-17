@@ -264,6 +264,23 @@ def _i4_cell(idx):
         x_experiment="I4", x_system="N2_4.0", x_arm=arm, x_seed=seed, x_eta=0.002)
 
 
+def _i5_cell(idx):
+    """Array index -> cell, mirroring i5_table_gram_damping_100k.sbatch exactly.
+
+    SS-SPRING with the damping tied to the Gram scale on the table systems other than
+    N2 at 4.0 Bohr. Tasks 0-19: carbon, N, O, H4 (5 seeds each, eta 0.02); tasks
+    20-25: N2_eq, CO (3 seeds each, eta 0.002). Compare each against the ssu_defaults
+    arm of D7 (carbon, H4), D9 (N, O) and D10 (N2_eq, CO).
+    """
+    if idx < 20:
+        system, seed, eta = ("carbon", "N", "O", "H4")[idx // 5], idx % 5, 0.02
+    else:
+        system, seed, eta = ("N2_eq", "CO")[(idx - 20) // 3], (idx - 20) % 3, 0.002
+    return f"i5_{system}_ssu_reldamp_s{seed}", dict(
+        x_experiment="I5", x_system=system, x_arm="ssu_reldamp", x_seed=seed,
+        x_eta=eta)
+
+
 def _e16_cell(idx):
     """Array index -> cell, mirroring e16_n2_stretched_spring_mu0995.sbatch exactly.
 
@@ -430,6 +447,9 @@ EXPERIMENTS = {
                 project="vmcnet-phase-e"),
     "I4": dict(pattern="slurm-i4-n2-gram-damping-*_{idx}.out", ntasks=10,
                cell=_i4_cell, nepochs=100000, group_by="system",
+               project="vmcnet-phase-i"),
+    "I5": dict(pattern="slurm-i5-table-gram-damping-*_{idx}.out", ntasks=26,
+               cell=_i5_cell, nepochs=100000, group_by="system",
                project="vmcnet-phase-i"),
     "E16": dict(pattern="slurm-e16-n2-mu0995-*_{idx}.out", ntasks=3,
                 cell=_e16_cell, nepochs=100000, group_by="system",
@@ -632,7 +652,8 @@ SCRIPTS = {"E7": "e7_headtohead_seeds",
            "G3": "g3_hydrogen_strong_correlation",
            "G4": "g4_c2_stretch_scan",
            "G5": "g5_co_stretch_scan",
-           "I4": "i4_n2_gram_damping_100k"}
+           "I4": "i4_n2_gram_damping_100k",
+           "I5": "i5_table_gram_damping_100k"}
 
 
 def report(experiment, rows, duplicates):

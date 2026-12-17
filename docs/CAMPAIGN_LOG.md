@@ -4,12 +4,14 @@
 updated 2026-12-17: §5 **Phase I, I4 RESULT** and I2 RESULT (frozen-system calibration: the
 controller's β rises with the probe step on N2-eq, CO and N2-4.0, so the proposed
 curvature-matched probe step is dead with the present controller, §4 item 17; N2-4.0
-tolerates a ~3× smaller Kaczmarz++ step than the other two). I1 is partial (C2 4.66
-only, ĥ = 7.9 Ha; the rest ran out of GPU memory and are resubmitted). The I2 files
+tolerates a ~3× smaller Kaczmarz++ step than the other two). **I1 read 2026-12-17:
+ĥ falls with stretch (N2-eq 13 Ha → N2-4.0 5–7.6), matched step 2–7× the probe's and
+4–50× inside the edge on every cell, so the scalar energy-scale hypothesis is dead; ĥ
+along the update collapses to 0.27 Ha 20 epochs before the H1 event (soft mode).** The I2 files
 also show stretched N2's Gram ~8× larger than N2-eq's or CO's at 10k; **I3** (Gram
 scale across the stretch scans) is written and parked; **I4** (full 100k N2-4.0 runs
 with the damping tied to the Gram scale, new `relative_damping` option) **ran: 0/8
-diverged, control 2/2 (2026-12-17); eval energies not yet read.** Before
+diverged, control 2/2; eval 11.76 ± 1.02 mHa against SPRING(0.99)'s 14.99 ± 4.38 (2026-12-17).** Before
 that, 2026-12-06: §5 **Phase I** added (hypothesis: the probe runs at the wrong
 Kaczmarz++ step because eta = eta1·eta2 and the split is set by an energy scale h;
 measurement tooling written and checked locally, **nothing run on Savio yet**). Before
@@ -2211,6 +2213,50 @@ yet read.
   scalar-ĥ form of the hypothesis to explain stretched N2, ĥ there would have to be
   8–25× C2's. Not measured yet; nothing suggests it.
 
+**I1 RESULT (read 2026-12-17, job 43381302, 18/19 cells; `--summary` output): prediction
+(a) FAILED — ĥ FALLS with stretch, and the scalar energy-scale form of the hypothesis is
+dead.** ĥ = linear-response energy scale along the applied update on held-out walkers
+(finite difference agrees to ≤ 1% in every cell, so the step is linear everywhere):
+
+| cell (10k unless noted) | SS-SPRING diverged | ĥ_update (Ha) | matched step eta·cap·ĥ | (1−β)/eta2 |
+|---|---|---|---|---|
+| N2-eq, s0–s2 | 0 | 12.5 / 14.1 / 13.1 | 0.013–0.014 | 0.25–0.31 |
+| CO-eq, s0–s2 | 0 | 12.9 / 13.7 / 13.2 | 0.013–0.014 | 0.25–0.31 |
+| N2 2.4 / 2.8 | 0/5, 0/5 | 11.4 / 11.4 | 0.011 | 0.33–0.35 |
+| N2 3.2 | 1/5 | 9.4 | 0.009 | 0.36 |
+| N2 3.6 | 5/5 | 7.3 | 0.007 | 0.62 |
+| N2-4.0, E14 s0–s2 | 6/8 | 5.1 / 7.6 / 7.3 | 0.005–0.008 | 0.56–0.84 |
+| C2 4.66 | 0/20 (G4) | 7.9 | 0.008 | 0.45 |
+| CO 4.31 | rare (G5) | 7.55 | 0.0076 | 0.48 |
+| SPRING(0.99): N2-eq / N2-4.0 | 0 / 0 | 15.2 / 10.2 | 0.015 / 0.010 | 0.66 / 0.98 |
+
+- **Opposite sign to the prediction.** ĥ falls monotonically along the N2 bond scan
+  (13 → 11.4 → 9.4 → 7.3 → 5–7.6 Ha), so N2-4.0's matched Kaczmarz++ step is the
+  *smallest* of all cells, not the largest. Within N2 it tracks the divergence rate, but
+  C2 4.66 (7.9) and CO 4.31 (7.55) sit at N2-3.6's value and do not diverge, so ĥ is
+  not the discriminator (same kill logic as I3's).
+- **Far from the edge everywhere.** Matched steps are 0.004–0.015, 2–7× the probe's
+  0.002 and 4–50× below I2's stability edge (0.06–0.2 at the run's β). The I2 threshold
+  for this idea (ĥ·cap ≈ 60–200 Ha) is missed by ~10× on every cell. With I2 (β at
+  probe step 0.006 is 0.9965 on N2-4.0, as today) a correctly set separate Kaczmarz++
+  step would not lower β. **The step mismatch is real (2–7×) and harmless.**
+- **(1−β)/eta2** (momentum memory per relaxation time along the update) is *larger* on
+  N2-4.0 than on N2-eq/CO: in step-normalised units stretched N2's momentum is less
+  aggressive, not more.
+- Clipping lowers ĥ by 10–30% everywhere; held/build variance of f ≈ 1.6–2.0
+  everywhere. Neither separates the systems.
+- **New: the approach to the H1 event (E14 s0, NaN at 14,319).** ĥ_update is flat at
+  7–9 Ha from event −2000 to −200, then **4.8 at −50 and 0.27 at −20**. At −50 the
+  probe's φ has already collapsed (0.29–0.34 Ha) while its error direction has not
+  (3.5–4.1); at −20 update, momentum and probe φ are all ≈ 0.3 Ha, the fresh part 2.8,
+  a random direction unchanged (6.5); energy variance 0.46 → 1.13; held/build 0.995
+  (a collective direction, not a few walkers). Reading: in the last ~50 epochs the step
+  is momentum carried along a direction the local energy barely responds to — a *soft*
+  mode with almost no restoring force, the opposite of the stiff-mode overshoot the
+  probe-step hypothesis needs. It appears ≤ 200 epochs before the event, so it is a
+  trigger-phase signature, not an early precursor. One trajectory; e15s7 has no
+  checkpoint this close to its event.
+
 **The N2-4.0 blow-up at the as-run step (I2 task 0), from its time series.** Not a
 single event: all six probes, β 0.99 included, grow steadily at ~1.5× per step from
 the start and overflow at step 123. Over those steps the Gram's min eigenvalue is
@@ -2323,6 +2369,14 @@ CRITERION MET, 0/8 diverged; eval energies not yet read.**
   So no sign of F6's 3–8× loss. Seed 0 is the worst seed in every arm.
   **The verdict needs the eval energies:**
   `python slurm/parse_eval_energies.py --experiment I4` (I4 registered 2026-12-17).
+- **EVAL ENERGIES (read 2026-12-17): ACCURACY CRITERION MET.** Gram-tied damping,
+  8 seeds: **11.759 ± 1.018 mHa** above reference, worst 18.760 (seed 0, the worst
+  seed in every arm). Against, on the same cell: SPRING(0.99) 14.990 ± 4.383 (n=3),
+  PRIME-SR 17.606 ± 0.714 (n=3), SS-SPRING survivors of E15 12.272 ± 0.807 (n=2).
+  Not distinguishable from SPRING(0.99) or from the old SS-SPRING survivors; about
+  6 mHa below PRIME-SR. Both pre-registered criteria are now met on this cell.
+- **This is not a test of the curvature-matched probe step.** I4 left the probe step
+  at 0.002. That idea stays where I2 left it (§4 item 17).
 - **Not yet shown:**
   1. *Relative or just larger?* A fixed damping of ~9e-3 on N2-4.0 might do the same.
      The relative form only earns its place if one constant works across systems.
@@ -2333,17 +2387,33 @@ CRITERION MET, 0/8 diverged; eval energies not yet read.**
   4. *Mechanism.* The per-epoch gram_max / damping_eff / gram_top_weight traces of
      arm and control are in the offline wandb runs, unread: what damping the arm
      actually ran at, and whether the control's Gram changes before its event.
-- **Proposed next (I5, not written):** relative damping on N2 3.6 (5 seeds), on
-  N2-eq / CO / C2 4.66 as non-regression (3 seeds each, against D10/G4), and one
-  ablation arm on N2-4.0 with a fixed damping of 9e-3 (3 seeds).
+- **I5 (written 2026-12-17, not run): the same setting on the rest of the results
+  table.** Decision (user): rerun the AdaSPRING column with Gram-tied damping on C, N,
+  O, H4 (square), N2-eq and CO; N2-4.0 is I4. `slurm/i5_table_gram_damping_100k.sbatch`,
+  26 tasks, ~235 GPU-h: carbon, N, O, H4 × seeds 0–4 (eta 0.02) and N2-eq, CO × seeds
+  0–2 (eta 0.002).
+  - Each task copies the batch file behind the present table cell — D7 `ssu_defaults`
+    for carbon and H4, D9 for N and O, D10 for N2-eq and CO — and its seed. Checked by
+    diffing the trainer flags task by task: the only difference is
+    `relative_damping=2.4e-6`.
+  - **Reading, fixed before the run:** no harm = each system's eval energy within seed
+    noise of its existing cell and nothing diverges (none of the six diverged before,
+    so any divergence is a regression). Clearly worse on a system = the constant does
+    not transfer; read that system's `damping_eff` trace first.
+  - This is open point 2 above (no harm elsewhere). Registered as I5 in
+    `divergence_check.py` and `parse_eval_energies.py`.
+  - Seed counts in the table would then be 5 (atoms, H4), 3 (N2-eq, CO) and 8
+    (N2-4.0); I4 seeds 0–2 match E14's three if a uniform count is wanted.
+- **Still proposed, not written (I6):** relative damping on N2 3.6 (5 seeds) and one
+  ablation arm on N2-4.0 with a fixed damping of 9e-3 (3 seeds) — open points 1 and 3.
 
 **PARKED 2026-12-16 (revisit if I4 is ambiguous or fails):**
 1. **I3, Gram scale across the stretch scans** — `slurm/i3_gram_scale.sbatch`, written
    and dry-run, ~1 GPU-h. Says whether the Gram scale tracks the divergence pattern
    (kill: C2 4.66 or CO 4.31 as high as N2-4.0) and whether the top eigenvalue sits on
    a few walkers or is collective.
-2. **I1, ĥ on the 14-electron cells** — resubmitted as job 43378372 (`BATCH=100`),
-   not read. Threshold from I2: the energy-scale idea needs ĥ·cap ≈ 60–200 Ha.
+2. **I1, ĥ on the 14-electron cells** — READ 2026-12-17 (job 43381302), see I1
+   RESULT: dead as a cause. Threshold from I2: the energy-scale idea needs ĥ·cap ≈ 60–200 Ha.
    `python slurm/i1_energy_scale.py --summary .../phase_i/i1_energy_scale`.
 3. **L-in-the-probe frozen test** — not written. φ' = β(I−P_S)φ + J_S⁺[L J e]_S,
    e' = e − ηφ' on a frozen checkpoint; success = grows on N2-4.0 at the run's β,
@@ -2354,8 +2424,8 @@ CRITERION MET, 0/8 diverged; eval energies not yet read.**
 5. **Node of I2 task 0** — `sacct -j <jobid> --format=JobID,NodeList`, to see whether
    the doubled float32 floor on that task was a hardware effect.
 
-**Next action:** read I4's eval energies; then I5 (generalisation, non-regression and
-the fixed-damping ablation).
+**Next action:** `sbatch slurm/i5_table_gram_damping_100k.sbatch`; read the Gram
+traces of I4's arm and control from wandb.
 
 ### Phase D — superseded header (the plan, as written before the runs)
 
@@ -2621,8 +2691,9 @@ Two more found while writing the E9/E11 reports:
   `slurm/i1_energy_scale.py` / `.sbatch`; `slurm/i2_probe_step_calibration.sbatch`;
   `h1_frozen_probe.py --probe-lr-mult` (default 1 = unchanged; its summary now prints
   the probe step); `slurm/i3_gram_scale.py` / `.sbatch` and
-  `slurm/i4_n2_gram_damping_100k.sbatch` (2026-12-16; I4 is in
-  `divergence_check.py`). Both sbatch files were dry-run for every array index under their
+  `slurm/i4_n2_gram_damping_100k.sbatch` (2026-12-16) and
+  `slurm/i5_table_gram_damping_100k.sbatch` (2026-12-17); I4 and I5 are in
+  `divergence_check.py` and `parse_eval_energies.py`. Both sbatch files were dry-run for every array index under their
   own shell options with `python` stubbed.
 - **Phase G follow-up, G4/G5 (2026-10-31):**
   - Presets `C2_{3.26,3.73,4.19,4.66}` and `CO_{3.02,3.45,3.88,4.31}`: 1.39/1.59/1.79/
