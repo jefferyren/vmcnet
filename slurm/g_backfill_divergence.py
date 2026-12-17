@@ -12,6 +12,13 @@ divergence_check.parse, and the pre-registered readout from wandb history:
     x_cap_frac_0_12k      mean norm_cap_applied over epochs 0-12k (Campaign log 4.15)
     x_cap_frac_8_10k      the same over 8-10k (late cap binding)
 
+and, as CONFIG fields on the N2 / C2 / CO runs only, so report runsets can filter on
+them and bar panels can group by them (the G1/G4/G5 stretch scans, Campaign log Phase
+G follow-up):
+
+    x_molecule            "N2", "C2" or "CO"
+    x_stretch_ratio       bond length / that molecule's preset equilibrium
+
 Run after `parse_eval_energies.py --experiment G1 G2 G3 G4 G5 --backfill`, from
 the repo root with the .out files present:
     python slurm/g_backfill_divergence.py            # write
@@ -35,6 +42,18 @@ PROJECTS = {"G1": "vmcnet-phase-g", "G2": "vmcnet-phase-g", "G3": "vmcnet-phase-
             "G4": "vmcnet-phase-g", "G5": "vmcnet-phase-g",
             "E14": "vmcnet-phase-e", "E15": "vmcnet-phase-e"}
 ARMS = ("ssu_defaults", "spring_mu0.99")
+# Preset equilibrium bond length per molecule (N2_eq.json, C2.json, CO.json).
+EQUILIBRIUM = {"N2": 2.016, "C2": 2.348, "CO": 2.173}
+
+
+def stretch(system):
+    """(molecule, bond length / equilibrium) for a diatomic system name, else None.
+    "C2", "CO" and "N2_eq" are equilibrium; "N2_4.0", "CO_3.45" carry the bond length."""
+    molecule, _, bond = system.partition("_")
+    if molecule not in EQUILIBRIUM:
+        return None
+    req = EQUILIBRIUM[molecule]
+    return molecule, round((req if bond in ("", "eq") else float(bond)) / req, 2)
 
 
 def out_stats(experiment, repo):
@@ -82,8 +101,16 @@ def main():
             fields = {"x_diverged": int(s["diverged"]),
                       "x_healthy_until": s.get("healthy_until"),
                       "x_cap_frac_0_12k": cap012, "x_cap_frac_8_10k": cap810}
-            print(f"  {run.name:34} " + " ".join(f"{k}={v}" for k, v in fields.items()))
+            config = {}
+            st = stretch(run.config.get("x_system", ""))
+            if st:
+                config = {"x_molecule": st[0], "x_stretch_ratio": st[1]}
+            print(f"  {run.name:34} " + " ".join(
+                f"{k}={v}" for k, v in {**fields, **config}.items()))
             if not args.dry_run:
+                if config:
+                    run.config.update(config)
+                    run.update()
                 for k, v in fields.items():
                     if v is not None:
                         run.summary[k] = v
