@@ -252,6 +252,18 @@ def _e15_cell(idx):
         x_eta=0.002)
 
 
+def _i4_cell(idx):
+    """Array index -> cell, mirroring i4_n2_gram_damping_100k.sbatch exactly.
+
+    Tasks 0-7 are SS-SPRING with the damping tied to the Gram scale (seeds 0-7);
+    tasks 8-9 are the unchanged control (seeds 0-1), which is expected to diverge and
+    so to carry no eval energy.
+    """
+    arm, seed = ("ssu_reldamp", idx) if idx < 8 else ("ssu_absdamp", idx - 8)
+    return f"i4_N2_4.0_{arm}_s{seed}", dict(
+        x_experiment="I4", x_system="N2_4.0", x_arm=arm, x_seed=seed, x_eta=0.002)
+
+
 def _e16_cell(idx):
     """Array index -> cell, mirroring e16_n2_stretched_spring_mu0995.sbatch exactly.
 
@@ -416,6 +428,9 @@ EXPERIMENTS = {
     "E15": dict(pattern="slurm-e15-n2-seedcheck-*_{idx}.out", ntasks=5,
                 cell=_e15_cell, nepochs=100000, group_by="system",
                 project="vmcnet-phase-e"),
+    "I4": dict(pattern="slurm-i4-n2-gram-damping-*_{idx}.out", ntasks=10,
+               cell=_i4_cell, nepochs=100000, group_by="system",
+               project="vmcnet-phase-i"),
     "E16": dict(pattern="slurm-e16-n2-mu0995-*_{idx}.out", ntasks=3,
                 cell=_e16_cell, nepochs=100000, group_by="system",
                 project="vmcnet-phase-e"),
@@ -616,7 +631,8 @@ SCRIPTS = {"E7": "e7_headtohead_seeds",
            "G2": "g2_heavy_strong_correlation",
            "G3": "g3_hydrogen_strong_correlation",
            "G4": "g4_c2_stretch_scan",
-           "G5": "g5_co_stretch_scan"}
+           "G5": "g5_co_stretch_scan",
+           "I4": "i4_n2_gram_damping_100k"}
 
 
 def report(experiment, rows, duplicates):

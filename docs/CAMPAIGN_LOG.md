@@ -1,15 +1,15 @@
 # Campaign log — SS-SPRING vs SPRING vs PRIME-SR
 
 **Handoff document.** Read this first in a new session; it is self-contained. Last
-updated 2026-12-16: §5 **Phase I, I2 RESULT** (frozen-system calibration: the
+updated 2026-12-17: §5 **Phase I, I4 RESULT** and I2 RESULT (frozen-system calibration: the
 controller's β rises with the probe step on N2-eq, CO and N2-4.0, so the proposed
 curvature-matched probe step is dead with the present controller, §4 item 17; N2-4.0
 tolerates a ~3× smaller Kaczmarz++ step than the other two). I1 is partial (C2 4.66
 only, ĥ = 7.9 Ha; the rest ran out of GPU memory and are resubmitted). The I2 files
 also show stretched N2's Gram ~8× larger than N2-eq's or CO's at 10k; **I3** (Gram
 scale across the stretch scans) is written and parked; **I4** (full 100k N2-4.0 runs
-with the damping tied to the Gram scale, new `relative_damping` option) is written,
-not run. Before
+with the damping tied to the Gram scale, new `relative_damping` option) **ran: 0/8
+diverged, control 2/2 (2026-12-17); eval energies not yet read.** Before
 that, 2026-12-06: §5 **Phase I** added (hypothesis: the probe runs at the wrong
 Kaczmarz++ step because eta = eta1·eta2 and the split is set by an energy scale h;
 measurement tooling written and checked locally, **nothing run on Savio yet**). Before
@@ -2303,6 +2303,40 @@ the frozen-checkpoint steps.
   `test_minsr_momentum.py::test_trajectory_matches_the_paper_convex_combination[0.5]`
   fails at 1.4e-5 relative with or without this change.
 
+**I4 RESULT (read 2026-12-17, `divergence_check.py --experiment I4`): STABILITY
+CRITERION MET, 0/8 diverged; eval energies not yet read.**
+
+| arm | seeds | diverged | detail |
+|---|---|---|---|
+| Gram-tied damping | 0–7 | **0/8** | all reached 100,000 |
+| absolute damping (control) | 0–1 | **2/2** | NaN at 24,857 and 28,622; healthy until 19.9k and 15.0k |
+| absolute damping (E14+E15) | 0–7 | 6/8 | — |
+
+- **Pre-registered reading: 0–1 of 8 → it stabilises the cell.** Same seeds, same
+  code, same week: the control fails 2/2 and reproduces E14 (17.3k–23.6k), so the
+  difference is the damping and not a change in code or cluster. Pooled, absolute
+  damping fails 8/10 against 0/8; Fisher exact, one-sided, p ≈ 0.001.
+- **Accuracy, from training energies only (not the criterion).** Last training block,
+  mHa above −109.2021: 18.9, 13.3, 11.9, 11.6, 12.1, 10.5, 9.9, 10.7 for seeds 0–7
+  (mean 12.4). Baselines on this cell, eval: SPRING(0.99) 23.7 / 10.2 / 11.0 (mean
+  14.99), PRIME-SR 18.8 / 17.6 / 16.4, the two SS-SPRING survivors of E15 12.3 ± 0.8.
+  So no sign of F6's 3–8× loss. Seed 0 is the worst seed in every arm.
+  **The verdict needs the eval energies:**
+  `python slurm/parse_eval_energies.py --experiment I4` (I4 registered 2026-12-17).
+- **Not yet shown:**
+  1. *Relative or just larger?* A fixed damping of ~9e-3 on N2-4.0 might do the same.
+     The relative form only earns its place if one constant works across systems.
+  2. *No harm elsewhere.* 2.4e-6 was set from one N2-eq checkpoint at 10k; gram_max
+     moves during training, so N2-eq, CO, C2 and the atoms can get a damping above
+     1e-3 at other epochs. Untested.
+  3. *Other failing cells.* N2 at 3.6 Bohr (5/5 diverged), N2 3.2 (1/5), CO 4.0 (1/5).
+  4. *Mechanism.* The per-epoch gram_max / damping_eff / gram_top_weight traces of
+     arm and control are in the offline wandb runs, unread: what damping the arm
+     actually ran at, and whether the control's Gram changes before its event.
+- **Proposed next (I5, not written):** relative damping on N2 3.6 (5 seeds), on
+  N2-eq / CO / C2 4.66 as non-regression (3 seeds each, against D10/G4), and one
+  ablation arm on N2-4.0 with a fixed damping of 9e-3 (3 seeds).
+
 **PARKED 2026-12-16 (revisit if I4 is ambiguous or fails):**
 1. **I3, Gram scale across the stretch scans** — `slurm/i3_gram_scale.sbatch`, written
    and dry-run, ~1 GPU-h. Says whether the Gram scale tracks the divergence pattern
@@ -2320,8 +2354,8 @@ the frozen-checkpoint steps.
 5. **Node of I2 task 0** — `sacct -j <jobid> --format=JobID,NodeList`, to see whether
    the doubled float32 floor on that task was a hardware effect.
 
-**Next action:** `sbatch slurm/i4_n2_gram_damping_100k.sbatch`; first look at seeds
-0–2 around epoch 25k.
+**Next action:** read I4's eval energies; then I5 (generalisation, non-regression and
+the fixed-damping ablation).
 
 ### Phase D — superseded header (the plan, as written before the runs)
 
@@ -2662,7 +2696,9 @@ than measured — they are just as expensive to rediscover.
    - **Phase I is the current open thread** (§5 Phase I). I2 read 2026-12-16: the
      probe-step fix is dead with the present controller (§4 item 17). New lead from
      the same runs: stretched N2's Gram is ~8× larger than N2-eq's or CO's at 10k.
-     Next action: submit I4 (full N2-4.0 runs with Gram-tied damping); I3, I1 and the
+     **I4 (2026-12-17): damping tied to the Gram scale gives 0/8 divergences on
+     N2-4.0, against 2/2 for the same-week control and 6/8 before.** Next action: read
+     I4's eval energies, then test it on the other cells (I5). I3, I1 and the
      L-in-the-probe test are parked (Phase I, "PARKED").
    - **Or report it as it stands**: "at momentum ≳0.995 the realized step is too large on
      stretched N2; the trust region delays divergence but does not prevent it." That is
