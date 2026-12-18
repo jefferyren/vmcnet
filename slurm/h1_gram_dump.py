@@ -17,8 +17,14 @@ sequence: theta fixed, one walker_fn move per block, the H1 seed):
   T_rows_after  float32 rows, centred after the product (host sgemm), for comparison
   mean_sq, trace_centred   ||mean row||^2 and tr(centred Gram); their ratio is
                 diag_mean_jac_sq_over_trace
-From T_module and T_true the eigenvalues of the probe's operator follow offline:
-P has the nonzero spectrum of S^1/2 T_true S^1/2, S = (T_module clipped + lam)^-1.
+  P_eigs        spectrum of the probe's operator P = A^T S A, S = (T_module clipped +
+                lam)^-1 (exact arithmetic: all in [0, 1); > 2 = over-projection)
+  P_dirs        the top --ndirs eigenvectors of P in PARAMETER space (unit, float32).
+                Walkers differ between blocks, so only parameter-space directions can
+                be compared: a frozen probe can only grow if the over-projected
+                direction persists across blocks (|<d_b, d_b'>| near 1). A toy with
+                isotropic fresh rows over-projects too (max ~7.5) but in a new random
+                direction every step, and it does not diverge.
 
 Usage (Savio GPU node, from the repo root; slurm/h1_gram_dump.sbatch runs it):
     python slurm/h1_gram_dump.py --logdir <replay logdir> --ckpts 10000.npz,13800.npz
@@ -53,6 +59,7 @@ def main():
     ap.add_argument("--seed", type=int, default=0, help="H1 used 0 (walker key = seed+1)")
     ap.add_argument("--chunk", type=int, default=20, help="walkers per gradient batch")
     ap.add_argument("--block", type=int, default=20000, help="params per Gram block")
+    ap.add_argument("--ndirs", type=int, default=5, help="top P directions to save")
     ap.add_argument("--out", default=DEFAULT_OUT)
     args = ap.parse_args()
 
@@ -112,6 +119,7 @@ def main():
         )
 
         key = jax.random.PRNGKey(args.seed + 1)
+        prev = None
         for b in range(args.nblocks):
             acc, data, key = walker_fn(params, data, key)
             pos = data["walker_data"]["position"]
@@ -132,24 +140,37 @@ def main():
                 c = blk.astype(np.float64) - mean64[k : k + args.block]
                 t_true += c @ c.T
                 t_after += blk @ blk.T
-            del rows
-            t_true = t_true / n + 1.0 / n
+            gram_c = t_true / n  # true centred A A^T (A = centred rows / sqrt(n))
+            t_true = gram_c + 1.0 / n
             t_after = t_after - t_after.mean(axis=0, keepdims=True)
             t_after = t_after - t_after.mean(axis=1, keepdims=True)
             t_after = t_after / np.float32(n) + np.float32(1.0 / n)
             mean_sq = float(mean64 @ mean64)
-            trace_c = float(np.trace(t_true) - 1.0)
+            trace_c = float(np.trace(gram_c))
 
-            # Quick readout: spectrum of the probe's operator P (nonzero part).
+            # The probe's operator P = A^T S A, S = (T_module clipped + lam)^-1. Its
+            # nonzero spectrum is that of S^1/2 A A^T S^1/2, and the eigenvector for
+            # eigenvalue mu_k is A^T S^1/2 u_k: a direction in parameter space, so it
+            # can be compared across blocks (different walkers) and snapshots.
             w, U = np.linalg.eigh(t_mod.astype(np.float64))
             s_half = (U * (1.0 / np.sqrt(np.maximum(w, 0.0) + damping))) @ U.T
-            p_eigs = np.linalg.eigvalsh(s_half @ t_true @ s_half)
+            p_eigs, p_vecs = np.linalg.eigh(s_half @ gram_c @ s_half)
+            coef = s_half @ p_vecs[:, -args.ndirs :] / np.sqrt(n)  # (n, ndirs)
+            dirs = np.zeros((rows.shape[1], coef.shape[1]), np.float64)
+            for k in range(0, rows.shape[1], args.block):
+                c = rows[:, k : k + args.block].astype(np.float64)
+                dirs[k : k + args.block] = (c - mean64[k : k + args.block]).T @ coef
+            del rows
+            dirs /= np.linalg.norm(dirs, axis=0, keepdims=True)
             out = os.path.join(args.out, f"{run_name}_e{epoch}_b{b}.npz")
             np.savez(
                 out,
                 T_module=t_mod,
                 T_true=t_true,
                 T_rows_after=t_after,
+                P_eigs=p_eigs,
+                P_dirs=dirs.astype(np.float32),  # unit, columns = top ndirs, ascending
+                P_dirs_eigs=p_eigs[-args.ndirs :],
                 mean_sq=mean_sq,
                 trace_centred=trace_c,
                 damping=damping,
@@ -158,11 +179,18 @@ def main():
                 accept=float(acc),
                 nparams=flat0.size,
             )
+            # Persistence: overlap of this block's top P direction with the previous
+            # block's top-ndirs subspace (1 = same direction, ~1/sqrt(nparams) = random).
+            overlap = (
+                float(np.linalg.norm(prev.T @ dirs[:, -1])) if prev is not None else np.nan
+            )
+            prev = dirs
             print(
                 f"  block {b}: accept {float(acc):.3f}  mean/trace {mean_sq / trace_c:.3g}"
                 f"  module min eig {w.min():.3g}  true min eig "
                 f"{np.linalg.eigvalsh(t_true).min():.3g}  P eig max {p_eigs.max():.4g}"
-                f"  #P>2 {int((p_eigs > 2).sum())}  -> {os.path.basename(out)}",
+                f"  #P>2 {int((p_eigs > 2).sum())}  top-dir overlap w/ prev {overlap:.3f}"
+                f"  -> {os.path.basename(out)}",
                 flush=True,
             )
 
